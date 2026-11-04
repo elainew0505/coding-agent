@@ -19,6 +19,7 @@ CONTEXT_THRESHOLD = 150_000  # input tokens; above this the task stops and goes 
 IMAGE = "coding-agent:toy"  # built with: docker build -t coding-agent:toy .
 DEFAULT_TIMEOUT = 60  # seconds per command, if the model doesn't say
 MAX_TIMEOUT = 300
+FILE_TIMEOUT = 30  # seconds for one file read or write (a pipe nobody writes to would hang)
 BACKSTOP_EXTRA = 10  # seconds the host waits beyond the in-container timeout
 HEAD_CHARS = 5_000  # output cap: keep the first 5,000 ...
 TAIL_CHARS = 5_000  # ... and the last 5,000 characters

@@ -17,6 +17,7 @@ Spec rules covered (see SPEC.md):
           kill every process on timeout or Ctrl+C        kill -KILL -1 paragraph
   Step 5  lockdown flags                                 S2
           remove leftover labelled containers            S7
+  Files   read_bytes / write_bytes for the file tools    T2, T3, T4
 
 Try it from inside a git repo (e.g. the toy repo):
   uv run --project ~/code/coding-agent python -m coding_agent.sandbox [image]
@@ -40,6 +41,7 @@ from coding_agent.config import (  # timeouts, output cap and deny list (L9, S9)
     DEFAULT_TIMEOUT,
     DENY_DIRS,
     DENY_NAMES,
+    FILE_TIMEOUT,
     HEAD_CHARS,
     IMAGE,
     MAX_TIMEOUT,
@@ -403,6 +405,59 @@ class Sandbox:
         if timed_out:
             output += note
         return CommandResult(proc.returncode, output, timed_out=timed_out)
+
+    # --- file access for the file tools (T2-T4) ----------------------------
+
+    def read_bytes(self, path, limit, timeout=FILE_TIMEOUT):
+        """Read up to `limit` bytes of a file. Returns (data, cut): `cut` says the file is longer.
+
+        The path is passed as its own argument after `--`, so no part of it is
+        parsed as shell, and it runs in the same working folder as `run()`, so
+        the container resolves a relative path (T2). The host never holds more
+        than limit + 1 bytes, however big the file is.
+        """
+        out = self._file_exec("head", "-c", str(limit + 1), "--", path, timeout=timeout)
+        return out[:limit], len(out) > limit
+
+    def write_bytes(self, path, data, timeout=FILE_TIMEOUT):
+        """Write a whole file, creating it and any missing folders (T4).
+
+        The bytes go in on stdin and the path is `$1` of a fixed script, so
+        neither is ever parsed as shell.
+        """
+        script = 'mkdir -p -- "$(dirname -- "$1")" && cat > "$1"'
+        self._file_exec("sh", "-c", script, "sh", path, input=data, timeout=timeout)
+
+    def _file_exec(self, *argv, input=None, timeout=FILE_TIMEOUT):
+        """Run one file command in the working folder; return its stdout bytes.
+
+        `timeout` inside the container really stops it (a read of a pipe nobody
+        writes to would hang forever); the host waits a little longer as a backstop.
+        """
+        if not self.started:
+            raise SandboxError("Sandbox is not running; call start() first.")
+        args = ["docker", "exec"]
+        if input is not None:
+            args.append("-i")  # stdin carries the file's bytes
+        args += ["-w", WORKDIR, self.name, "timeout", str(timeout), *argv]
+        try:
+            r = subprocess.run(
+                args,
+                input=input,
+                stdin=subprocess.DEVNULL if input is None else None,  # never the host's stdin
+                capture_output=True,
+                check=False,
+                timeout=timeout + BACKSTOP_EXTRA,
+            )
+        except subprocess.TimeoutExpired:
+            self.kill_all()
+            raise SandboxError(f"timed out after {timeout}s")
+        if r.returncode == 124:  # what `timeout` exits with when it stops a command
+            raise SandboxError(f"timed out after {timeout}s")
+        if r.returncode != 0:
+            lines = r.stderr.decode(errors="replace").strip().splitlines()
+            raise SandboxError(lines[-1] if lines else f"failed with exit code {r.returncode}")
+        return r.stdout
 
     def kill_all(self):
         """Kill every process in the container except PID 1 (`sleep infinity`).

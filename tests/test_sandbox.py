@@ -271,6 +271,85 @@ def test_demo_reports_a_failing_test_run_as_a_failure(image, repo, monkeypatch, 
     assert "exit_code: 5" in out  # pytest's "no tests ran"
 
 
+# --- read_bytes / write_bytes (the file tools' sandbox methods, SPEC.md T2-T4) --
+
+
+def test_a_file_written_by_relative_path_is_read_back_by_run(sb):
+    # Checks the working folder: a relative path must land in /workspace, not in
+    # `_exec`'s "/", and the missing folders must be created.
+    sb.write_bytes("new/deep/f.txt", b"hello\n")
+    assert sb.run("cat new/deep/f.txt").output == "hello\n"
+    assert sb.read_bytes("new/deep/f.txt", 100) == (b"hello\n", False)
+
+
+def test_write_bytes_replaces_an_existing_file(sb):
+    sb.write_bytes("app.py", b"x = 1\n")
+    assert sb.run("cat app.py").output == "x = 1\n"
+
+
+def test_binary_content_round_trips(sb):
+    data = bytes(range(256)) * 4  # every byte value, including NUL and non-UTF-8
+    sb.write_bytes("blob.bin", data)
+    assert sb.read_bytes("blob.bin", 10_000) == (data, False)
+
+
+SHELL_TEXT = [
+    'x"; touch pwned_quote; echo "y',
+    "$(touch pwned_sub).txt",
+    "`touch pwned_tick`.txt",
+    "a b; touch pwned_semi.txt",
+    "-dash.txt",
+]
+
+
+@pytest.mark.parametrize("name", SHELL_TEXT)
+def test_shell_text_in_a_path_or_content_is_written_exactly(sb, name):
+    content = f'"; touch /tmp/pwned_c; $(touch /tmp/pwned_c) `touch /tmp/pwned_c`\n{name}\n'
+    sb.write_bytes(name, content.encode())
+    assert sb.read_bytes(name, 10_000) == (content.encode(), False)
+    # Nothing ran: no marker files in the container, and none on the host.
+    # (whole-line match: the file we wrote has this text inside its name, but a
+    # marker made by running it would be named exactly pwned_*)
+    assert sb.run("ls -A /tmp /workspace | grep -x 'pwned_.*'").exit_code == 1
+    assert not any(e.name.startswith("pwned") for e in os.scandir("/tmp"))
+
+
+def test_read_bytes_stops_at_the_limit_and_says_the_file_was_cut(sb):
+    sb.run("truncate -s 50M big.bin")  # 50 MB, sparse, so this is quick
+    data, cut = sb.read_bytes("big.bin", 1000)
+    assert len(data) == 1000
+    assert cut is True
+
+
+def test_read_bytes_of_a_file_exactly_the_limit_is_not_cut(sb):
+    sb.write_bytes("exact.txt", b"a" * 1000)
+    data, cut = sb.read_bytes("exact.txt", 1000)
+    assert len(data) == 1000
+    assert cut is False
+
+
+def test_a_missing_file_raises_with_the_reason(sb):
+    with pytest.raises(SandboxError, match="No such file"):
+        sb.read_bytes("nope.txt", 100)
+
+
+def test_reading_a_folder_raises(sb):
+    with pytest.raises(SandboxError, match="Is a directory"):
+        sb.read_bytes("sub", 100)
+
+
+def test_writing_over_a_folder_raises(sb):
+    with pytest.raises(SandboxError, match="Is a directory"):
+        sb.write_bytes("sub", b"x")
+
+
+def test_reading_a_pipe_nobody_writes_to_times_out_and_the_next_call_works(sb):
+    sb.run("mkfifo stuck")
+    with pytest.raises(SandboxError, match="timed out"):
+        sb.read_bytes("stuck", 100, timeout=1)
+    assert sb.read_bytes("app.py", 100)[0].startswith(b"def add")
+
+
 # --- run by hand -------------------------------------------------------------
 
 if __name__ == "__main__":
