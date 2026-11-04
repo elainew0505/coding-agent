@@ -4,7 +4,7 @@ A coding agent written in Python: a CLI that takes a task, calls Claude through 
 
 ## Where things stand
 
-Phase 0 (MVP) is done (PR #7): see `SPEC.md` for what it does, its accepted limitations (§ Review and apply) and later phases (§ Scope). Not obvious from the code:
+Phase 0 (MVP) is done (PR #7). Phase 1 (`SPEC-Phase1.md`, the plan in `tasks/todo.md`) is in progress: the file tools (FT1–FT3) first, then the eval. `SPEC.md` holds what the MVP does, its accepted limitations (§ Review and apply) and later phases (§ Scope). Not obvious from the code:
 
 - `run_task` takes a `Run` that `main()` holds, so a crash still saves the history.
 - Print anything from the model or sandbox through `visible()`, so escape codes can't hide lines of the diff.
@@ -76,8 +76,7 @@ No separate architecture doc: the spec, decision records and this file cover it.
 ## Working style
 
 - Make the smallest change that solves the task. Take code out before adding more, and don't refactor or add features nobody asked for.
-- Work in thin slices: one failing test, the minimal fix, then check before the next step.
-- Every code change is incremental and needs the user's approval first: before each slice, briefly say what will change and why, and wait for a yes. Don't chain slices without asking.
+- Work in thin slices (one failing test, the minimal fix, a check). Before each slice, briefly say what will change and why, and wait for the user's yes. Don't chain slices.
 - In discussion, ask the user one thing at a time: raise one question or review point, wait for the answer, act on it, then move to the next. Don't list every finding at once.
 - Go over designs one decision at a time. Once the user decides, update the docs and commit that decision on its own, on a branch (never `main`). Push or open a PR only when asked.
 - Check with the user before editing anything in `.claude/` (skills, references, settings) or the agent's memory files in `~/.claude`.
