@@ -4,7 +4,7 @@ import itertools
 
 from anthropic.types.beta import BetaMessage
 
-from coding_agent.sandbox import CommandResult
+from coding_agent.sandbox import CommandResult, SandboxError
 
 _ids = itertools.count(1)
 
@@ -92,15 +92,30 @@ class _FakeStream:
 
 
 class FakeSandbox:
-    """Records each command and returns a preset result (or raises)."""
+    """Records each command and returns a preset result (or raises).
 
-    def __init__(self, result=None, error=None):
+    `files` maps path -> bytes for the file tools; `read_bytes` follows the real
+    Sandbox's contract: (data cut to `limit`, whether the file was longer).
+    """
+
+    def __init__(self, result=None, error=None, files=None):
         self.result = result or CommandResult(0, "")
         self.error = error
+        self.files = files or {}
         self.commands = []
+        self.reads = []
 
     def run(self, command, timeout):
         self.commands.append((command, timeout))
         if self.error:
             raise self.error
         return self.result
+
+    def read_bytes(self, path, limit):
+        self.reads.append((path, limit))
+        if self.error:
+            raise self.error
+        if path not in self.files:
+            raise SandboxError(f"head: cannot open '{path}' for reading: No such file or directory")
+        data = self.files[path]
+        return data[:limit], len(data) > limit

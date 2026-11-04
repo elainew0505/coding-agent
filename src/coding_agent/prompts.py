@@ -3,6 +3,8 @@ prompts.py - the fixed text sent to the model. Never changes between requests,
 so prompt caching keeps hitting (CLAUDE.md § Claude API conventions).
 """
 
+from coding_agent.config import FILE_LINE_CHARS, FILE_MAX_BYTES, FILE_OUTPUT_CHARS
+
 # SPEC.md § System prompt.
 SYSTEM_PROMPT = """\
 You are a coding agent working on a copy of the user's repo at /workspace. \
@@ -27,4 +29,19 @@ over, so chain steps with `&&`.
 - /workspace is not a git repo and must not become one: don't run `git init` \
 anywhere in it. The harness tracks your changes itself.
 - Long output is cut to its first and last 5,000 characters.\
+"""
+
+# What the model is told about read_file (SPEC.md T3). It names no folder: the
+# working folder comes in the first message, so the text is the same in every mode.
+READ_FILE_DESCRIPTION = f"""\
+Read a text file and get its lines back, each with its line number.
+
+- `path` is relative to the working folder, or absolute.
+- `start_line` and `end_line` (1-based, inclusive) read part of a file. The \
+result ends with a footer that gives the lines shown and the `start_line` to \
+continue from.
+- A result stops at {FILE_OUTPUT_CHARS:,} characters, and a line at \
+{FILE_LINE_CHARS:,}.
+- Only the first {FILE_MAX_BYTES:,} bytes of a file can be read: use run_command \
+for later lines. Binary files can't be read.\
 """
