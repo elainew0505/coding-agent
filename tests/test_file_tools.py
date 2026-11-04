@@ -11,14 +11,29 @@ Or by hand:
   uv run python tests/test_file_tools.py --list     # list the test names
 """
 
+import os
 import sys
 
 import pytest
 
 from coding_agent import tools
-from coding_agent.config import FILE_LINE_CHARS, FILE_MAX_BYTES, FILE_OUTPUT_CHARS
+from coding_agent.config import (
+    FILE_LINE_CHARS,
+    FILE_MAX_BYTES,
+    FILE_MAX_WRITE_BYTES,
+    FILE_OUTPUT_CHARS,
+)
 from coding_agent.sandbox import Sandbox, SandboxError
-from coding_agent.tools import READ_FILE_SCHEMA, READ_FILE_TOOL, ReadFileInput, read_file
+from coding_agent.tools import (
+    READ_FILE_SCHEMA,
+    READ_FILE_TOOL,
+    WRITE_FILE_SCHEMA,
+    WRITE_FILE_TOOL,
+    ReadFileInput,
+    WriteFileInput,
+    read_file,
+    write_file,
+)
 
 from fakes import FakeSandbox  # tests/fakes.py
 
@@ -204,6 +219,108 @@ def test_read_file_tool_definition_shape():
     assert "/workspace" not in description  # mode-neutral: the folder is in the first message
 
 
+# --- write_file (T4) -----------------------------------------------------------
+
+
+def write(tool_input, **kwargs):
+    sb = FakeSandbox(**kwargs)
+    return write_file(tool_input, sb), sb
+
+
+def test_content_and_path_reach_the_sandbox_exactly():
+    content = '"; touch /tmp/pwned; $(id) `id`\n\u00e9\r\n'
+    out, sb = write({"path": "a b/c.txt", "content": content})
+    assert sb.writes == [("a b/c.txt", content.encode())]
+    assert not out.is_error
+
+
+@pytest.mark.parametrize(
+    "content, said",
+    [
+        ("one\ntwo\n", "Wrote 2 lines to a.txt"),
+        ("one\ntwo", "Wrote 2 lines to a.txt"),  # a last line without a newline still counts
+        ("one\n", "Wrote 1 line to a.txt"),
+        ("", "Wrote 0 lines to a.txt"),
+    ],
+)
+def test_the_result_says_how_many_lines_were_written(content, said):
+    out, _ = write({"path": "a.txt", "content": content})
+    assert out.content == said
+
+
+def test_content_of_exactly_the_cap_is_written():
+    out, sb = write({"path": "a", "content": "x" * FILE_MAX_WRITE_BYTES})
+    assert not out.is_error
+    assert len(sb.writes[0][1]) == FILE_MAX_WRITE_BYTES
+
+
+@pytest.mark.parametrize("content", ["x" * (FILE_MAX_WRITE_BYTES + 1), "\u00e9" * 500_001])
+def test_content_over_the_cap_is_refused_in_bytes_and_nothing_is_written(content):
+    out, sb = write({"path": "a", "content": content})
+    assert out.is_error
+    assert "1,000,000 bytes" in out.content
+    assert sb.writes == []
+
+
+def test_content_that_cannot_be_encoded_is_an_error_not_a_crash():
+    out, sb = write({"path": "a", "content": "half a pair: \ud800"})
+    assert out.is_error
+    assert "UTF-8" in out.content
+    assert sb.writes == []
+
+
+@pytest.mark.parametrize(
+    "tool_input",
+    [
+        {},
+        {"path": "a"},
+        {"content": "x"},
+        {"path": "", "content": "x"},
+        {"path": "a\x00b", "content": "x"},
+        {"path": "a", "content": 5},
+        {"path": "a", "content": "x", "mode": "0755"},
+    ],
+)
+def test_write_with_invalid_input_is_an_error_and_nothing_is_written(tool_input):
+    out, sb = write(tool_input)
+    assert out.is_error
+    assert out.content.startswith("Invalid input: ")
+    assert sb.writes == []
+
+
+def test_a_write_failure_is_an_error_with_the_reason_not_a_crash():
+    out, _ = write(
+        {"path": "sub", "content": "x"},
+        error=SandboxError("sh: 1: cannot create sub: Is a directory"),
+    )
+    assert out.is_error
+    assert "Cannot write sub" in out.content
+    assert "Is a directory" in out.content
+
+
+def test_write_ctrl_c_is_not_swallowed():
+    with pytest.raises(KeyboardInterrupt):
+        write_file({"path": "a", "content": "x"}, FakeSandbox(error=KeyboardInterrupt()))
+
+
+def test_write_file_schema_agrees_with_the_model():
+    generated = WriteFileInput.model_json_schema()
+    props = WRITE_FILE_SCHEMA["properties"]
+    assert WRITE_FILE_SCHEMA["required"] == generated["required"] == ["path", "content"]
+    assert props.keys() == generated["properties"].keys()
+    assert props["path"]["minLength"] == generated["properties"]["path"]["minLength"]
+    assert props["content"]["type"] == generated["properties"]["content"]["type"] == "string"
+    assert WRITE_FILE_SCHEMA["additionalProperties"] is generated["additionalProperties"] is False
+
+
+def test_write_file_tool_definition_shape():
+    assert WRITE_FILE_TOOL["name"] == "write_file"
+    assert WRITE_FILE_TOOL["input_schema"] is WRITE_FILE_SCHEMA
+    description = WRITE_FILE_TOOL.get("description", "")
+    assert description.strip()
+    assert "/workspace" not in description  # mode-neutral: the folder is in the first message
+
+
 # --- real container ------------------------------------------------------------
 
 
@@ -237,6 +354,29 @@ def test_a_50_mb_file_is_read_up_to_the_cap_and_says_it_was_cut(container, monke
     past = read_file({"path": "big.txt", "start_line": 100_001}, container)
     assert past.is_error
     assert "past the 1,000,000 bytes that can be read" in past.content
+
+
+def test_shell_text_through_write_file_is_written_exactly_and_nothing_runs(container, tmp_path):
+    path = 'x"; touch pwned_q; echo "y'  # a shell would run this
+    content = '"; touch /tmp/pwned_c; $(touch /tmp/pwned_c) `touch /tmp/pwned_c`\n'
+    out = write_file({"path": path, "content": content}, container)
+    assert out.content == f"Wrote 1 line to {path}"
+    back = read_file({"path": path}, container)
+    assert back.content.split("\t", 1)[1].startswith(content)
+    assert container.run("ls -A /tmp /workspace | grep -x 'pwned_.*'").exit_code == 1
+    assert not any(e.name.startswith("pwned") for e in os.scandir("/tmp"))
+
+
+def test_a_file_written_by_relative_path_is_found_by_run_command(container):
+    write_file({"path": "pkg/mod.py", "content": "x = 1\n"}, container)
+    assert container.run("cat pkg/mod.py").output == "x = 1\n"
+
+
+def test_writing_over_a_folder_is_an_error_not_a_crash(container):
+    write_file({"path": "pkg/mod.py", "content": "x"}, container)
+    out = write_file({"path": "pkg", "content": "x"}, container)
+    assert out.is_error
+    assert "Is a directory" in out.content
 
 
 # --- run by hand -----------------------------------------------------------------

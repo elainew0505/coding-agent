@@ -26,6 +26,7 @@ TAIL_CHARS = 5_000  # ... and the last 5,000 characters
 
 # --- file tools (SPEC.md T3-T5) ---------------------------------------------
 FILE_MAX_BYTES = 1_000_000  # read_file reads at most this much of a file
+FILE_MAX_WRITE_BYTES = FILE_MAX_BYTES  # write_file refuses more content than this
 FILE_OUTPUT_CHARS = 10_000  # one read_file result stops here
 FILE_LINE_CHARS = 2_000  # a longer line is cut
 FILE_BINARY_SNIFF = 8_000  # a NUL byte in this many first bytes means "binary"

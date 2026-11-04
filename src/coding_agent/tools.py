@@ -1,12 +1,18 @@
 """
 tools.py - the tools the model can call: run_command (SPEC.md § The run_command
-tool) and read_file (§ File tools).
+tool) and the file tools read_file and write_file (§ File tools).
 
 The model sends JSON; we validate it, act in the sandbox, and hand back text for
 the tool_result block.
+
+Try the tools by hand, with no model and a real container (needs Docker):
+  uv run python -m coding_agent.tools [image]
+(the image defaults to config.IMAGE, coding-agent:toy)
 """
 
+import json
 import shlex
+import sys
 from dataclasses import dataclass
 
 from anthropic.types.beta import BetaToolParam
@@ -24,11 +30,13 @@ from coding_agent.config import (
     FILE_BINARY_SNIFF,
     FILE_LINE_CHARS,
     FILE_MAX_BYTES,
+    FILE_MAX_WRITE_BYTES,
     FILE_OUTPUT_CHARS,
+    IMAGE,
     MAX_TIMEOUT,
 )
-from coding_agent.prompts import READ_FILE_DESCRIPTION, TOOL_DESCRIPTION
-from coding_agent.sandbox import SandboxError
+from coding_agent.prompts import READ_FILE_DESCRIPTION, TOOL_DESCRIPTION, WRITE_FILE_DESCRIPTION
+from coding_agent.sandbox import Sandbox, SandboxError
 
 
 class RunCommandInput(BaseModel):
@@ -236,3 +244,116 @@ def read_file(tool_input, sandbox):
     else:
         footer = f"[lines {start}-{last} of {total}]"
     return ToolResult("\n".join(rows) + "\n" + footer)
+
+
+# --- write_file (SPEC.md T4) ----------------------------------------------------
+
+
+class WriteFileInput(BaseModel):
+    """What the model may send to write_file. Checked before anything is written."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    path: str = Field(min_length=1)
+    content: str
+
+    @field_validator("path")
+    @classmethod
+    def no_nul(cls, value):
+        if "\x00" in value:
+            raise ValueError("path must not contain a NUL byte")
+        return value
+
+
+WRITE_FILE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The file to write: relative to the working folder, or absolute.",
+        },
+        "content": {
+            "type": "string",
+            "description": "The complete new content of the file.",
+        },
+    },
+    "required": ["path", "content"],
+    "additionalProperties": False,
+}
+
+WRITE_FILE_TOOL: BetaToolParam = {
+    "name": "write_file",
+    "description": WRITE_FILE_DESCRIPTION,
+    "input_schema": WRITE_FILE_SCHEMA,
+}
+
+
+def write_file(tool_input, sandbox):
+    """Write a whole file and say how many lines went in; failures are is_error results."""
+    try:
+        args = WriteFileInput.model_validate(tool_input)
+    except ValidationError as e:
+        return _invalid_input(e)
+
+    try:
+        data = args.content.encode("utf-8")
+    except UnicodeEncodeError:  # e.g. half of a surrogate pair, which JSON allows
+        return ToolResult(
+            "content can't be encoded as UTF-8, so it was not written.", is_error=True
+        )
+    if len(data) > FILE_MAX_WRITE_BYTES:
+        return ToolResult(
+            f"content is {len(data):,} bytes, and write_file takes at most "
+            f"{FILE_MAX_WRITE_BYTES:,} bytes. Nothing was written. Split the content across "
+            "several files, or build the file up with run_command.",
+            is_error=True,
+        )
+
+    try:
+        sandbox.write_bytes(args.path, data)
+    except SandboxError as e:
+        return ToolResult(f"Cannot write {args.path}: {e}", is_error=True)
+
+    text = args.content
+    count = text.count("\n") + (1 if text and not text.endswith("\n") else 0)
+    return ToolResult(f"Wrote {count} line{'' if count == 1 else 's'} to {args.path}")
+
+
+# --- demo: the tools by hand, with you playing the model -----------------------
+
+
+def demo(image):
+    from coding_agent.agent import visible  # here, not at the top: agent.py imports this module
+
+    handlers = {"run_command": run_command, "read_file": read_file, "write_file": write_file}
+    with Sandbox(image) as sb:
+
+        def call(name, tool_input):
+            print(f"\n> {name} {visible(json.dumps(tool_input))}")
+            out = handlers[name](tool_input, sb)
+            print(visible(("ERROR: " if out.is_error else "") + out.content))
+
+        print(f"Container {sb.name}; paths are relative to its working folder.")
+        hello = "def hi():\n    return 'hi'\n\nprint(hi())\n"
+        call("write_file", {"path": "demo/hello.py", "content": hello})
+        call("read_file", {"path": "demo/hello.py"})
+        call("read_file", {"path": "demo/hello.py", "start_line": 3, "end_line": 4})
+        call("run_command", {"command": "ls demo && python demo/hello.py"})
+        print("\n--- things that go wrong are results, not crashes ---")
+        call("read_file", {"path": "demo/missing.py"})
+        call("read_file", {"path": "demo/hello.py", "start_line": 99})
+        call("write_file", {"path": "demo", "content": "x"})
+        call("run_command", {"command": "printf 'a\\0b' > demo/blob"})
+        call("read_file", {"path": "demo/blob"})
+        print("\n--- shell text in a path or content is just text ---")
+        call("write_file", {"path": 'x"; touch pwned; echo "y', "content": "$(touch pwned)\n"})
+        call("run_command", {"command": "ls"})
+    print(f"\nRemoved {sb.name}")
+
+
+if __name__ == "__main__":
+    try:
+        demo(sys.argv[1] if len(sys.argv) > 1 else IMAGE)
+    except SandboxError as e:
+        sys.exit(f"Error: {e}")

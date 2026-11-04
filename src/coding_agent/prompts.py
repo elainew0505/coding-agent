@@ -3,7 +3,12 @@ prompts.py - the fixed text sent to the model. Never changes between requests,
 so prompt caching keeps hitting (CLAUDE.md § Claude API conventions).
 """
 
-from coding_agent.config import FILE_LINE_CHARS, FILE_MAX_BYTES, FILE_OUTPUT_CHARS
+from coding_agent.config import (
+    FILE_LINE_CHARS,
+    FILE_MAX_BYTES,
+    FILE_MAX_WRITE_BYTES,
+    FILE_OUTPUT_CHARS,
+)
 
 # SPEC.md § System prompt.
 SYSTEM_PROMPT = """\
@@ -44,4 +49,13 @@ continue from.
 {FILE_LINE_CHARS:,}.
 - Only the first {FILE_MAX_BYTES:,} bytes of a file can be read: use run_command \
 for later lines. Binary files can't be read.\
+"""
+
+# What the model is told about write_file (SPEC.md T4). Like read_file's, it names no folder.
+WRITE_FILE_DESCRIPTION = f"""\
+Write a whole file: create it, with any missing folders, or replace it with `content`.
+
+- `path` is relative to the working folder, or absolute.
+- An existing file is replaced entirely, so `content` must be all of the new file.
+- `content` is at most {FILE_MAX_WRITE_BYTES:,} bytes.\
 """

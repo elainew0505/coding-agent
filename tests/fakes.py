@@ -95,7 +95,8 @@ class FakeSandbox:
     """Records each command and returns a preset result (or raises).
 
     `files` maps path -> bytes for the file tools; `read_bytes` follows the real
-    Sandbox's contract: (data cut to `limit`, whether the file was longer).
+    Sandbox's contract: (data cut to `limit`, whether the file was longer), and
+    `write_bytes` stores what it is given.
     """
 
     def __init__(self, result=None, error=None, files=None):
@@ -104,12 +105,19 @@ class FakeSandbox:
         self.files = files or {}
         self.commands = []
         self.reads = []
+        self.writes = []
 
     def run(self, command, timeout):
         self.commands.append((command, timeout))
         if self.error:
             raise self.error
         return self.result
+
+    def write_bytes(self, path, data):
+        self.writes.append((path, data))
+        if self.error:
+            raise self.error
+        self.files[path] = data
 
     def read_bytes(self, path, limit):
         self.reads.append((path, limit))
