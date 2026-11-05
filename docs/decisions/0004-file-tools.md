@@ -31,3 +31,4 @@ Option 3, as specified in `SPEC.md` § File tools (T1–T6):
 - The eval measures the agent with the tools, and `--bash-only` runs show whether they help. If they don't, the switch makes removing them easy.
 - Searching stays with `run_command` (`grep`, `find`): it already has the timeout, output cap and kill-on-stop, and dedicated search tools can be added later if the eval shows a need.
 - More code in `tools.py` to maintain: three input models, schemas and handlers.
+- Left out for now, to revisit after the first eval run: a closest-match suggestion when `edit_file` finds no match (it needs a similarity search), and post-edit syntax or lint checks (they need tools in every task image, and the container has no network). The CRLF hint and the line numbers of non-unique matches cover the common cases; the trajectories, which hold every tool result, will show how often an edit fails and whether more is needed.
