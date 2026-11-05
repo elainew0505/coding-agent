@@ -44,6 +44,7 @@ Spec: `SPEC.md` § File tools (T1–T6), [0004](../docs/decisions/0004-file-tool
 
 **Acceptance criteria:**
 - [ ] Zero matches, two matches without `replace_all`, old equal to new, a non-UTF-8 file, a file over 1,000,000 bytes and a `replace_all` result over 1,000,000 bytes are all `is_error` and leave the file unchanged
+- [ ] Several matches without `replace_all` give an error that lists the line numbers of the first 10 (then "and N more"), and the file is unchanged
 - [ ] The size of a `replace_all` result is checked before it is built
 - [ ] A success shows the edit with 3 lines of context each side (fewer at the start or end of the file), with the file's real line numbers, also when the edit adds or removes lines
 - [ ] On a CRLF file, an `old_string` with plain `\n` gives the CRLF error, and one with `\r\n` edits the file
