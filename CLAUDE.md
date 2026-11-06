@@ -79,6 +79,7 @@ No separate architecture doc: the spec, decision records and this file cover it.
 - Work in thin slices (one failing test, the minimal fix, a check). Before each slice, briefly say what will change and why, and wait for the user's yes. Don't chain slices.
 - In discussion, ask the user one thing at a time: raise one question or review point, wait for the answer, act on it, then move to the next. Don't list every finding at once.
 - Go over designs one decision at a time. Once the user decides, update the docs and commit that decision on its own, on a branch (never `main`). Push or open a PR only when asked.
+- Before committing a slice that makes a critical design decision, quiz the user on it (one question, with the reasoning explained if asked), then commit.
 - Check with the user before editing anything in `.claude/` (skills, references, settings) or the agent's memory files in `~/.claude`.
 - A module with real behavior gets a `demo()` behind `uv run python -m coding_agent.<module>` that exercises it by hand, as `sandbox.py` does. A new feature updates its module's demo.
 - Before starting a task, read `SPEC.md` and `tasks/todo.md`. Change the spec before changing a decision recorded in it.
