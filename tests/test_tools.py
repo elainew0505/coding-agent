@@ -17,7 +17,14 @@ import pytest
 
 from coding_agent.config import DEFAULT_TIMEOUT, MAX_TIMEOUT
 from coding_agent.sandbox import CommandResult, SandboxError
-from coding_agent.tools import INPUT_SCHEMA, TOOL, RunCommandInput, run_command
+from coding_agent.tools import (
+    INPUT_SCHEMA,
+    TOOL,
+    RunCommandInput,
+    Tools,
+    read_file,
+    run_command,
+)
 
 from fakes import FakeSandbox  # tests/fakes.py
 
@@ -92,6 +99,29 @@ def test_tool_definition_shape():
 
 
 # --- run by hand -------------------------------------------------------------
+
+
+# --- the registry: tools.call(name, tool_input), bound to the sandbox once -----
+
+
+def test_call_runs_the_named_tool_with_the_bound_sandbox():
+    sb = FakeSandbox(CommandResult(0, "hi\n"))
+    out = Tools(sb, {"run_command": run_command}).call("run_command", {"command": "echo hi"})
+    assert sb.commands == [("echo hi", DEFAULT_TIMEOUT)]
+    assert out.content == "exit_code: 0\nhi\n"
+
+
+def test_an_unknown_tool_is_an_error_result_not_a_crash():
+    out = Tools(FakeSandbox(), {"run_command": run_command}).call("nope", {})
+    assert out.is_error
+    assert out.content == "Unknown tool: nope"
+
+
+def test_a_tool_outside_the_given_set_is_unknown():
+    sb = FakeSandbox(files={"a": b"x\n"})
+    out = Tools(sb, {"read_file": read_file}).call("run_command", {"command": "ls"})
+    assert out.is_error and sb.commands == []
+
 
 if __name__ == "__main__":
     args = sys.argv[1:]

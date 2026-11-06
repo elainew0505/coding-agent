@@ -547,6 +547,24 @@ def edit_file(tool_input, sandbox):
     return ToolResult(f"Edited {args.path} (line {start}).\n" + "\n".join(rows) + "\n" + footer)
 
 
+# --- the registry (SPEC.md T1) --------------------------------------------------
+
+
+class Tools:
+    """The tools one run may use, bound to its sandbox: the loop calls `call(name, input)`
+    and needs to know neither the handlers nor the sandbox."""
+
+    def __init__(self, sandbox, handlers):
+        self.sandbox = sandbox
+        self.handlers = handlers  # name -> handler(tool_input, sandbox)
+
+    def call(self, name, tool_input):
+        handler = self.handlers.get(name)
+        if handler is None:  # a name the model made up, or a tool outside this run's set
+            return ToolResult(f"Unknown tool: {name}", is_error=True)
+        return handler(tool_input, self.sandbox)
+
+
 # --- demo: the tools by hand, with you playing the model -----------------------
 
 
@@ -560,10 +578,11 @@ def demo(image):
         "edit_file": edit_file,
     }
     with Sandbox(image) as sb:
+        tools = Tools(sb, handlers)
 
         def call(name, tool_input):
             print(f"\n> {name} {visible(json.dumps(tool_input))}")
-            out = handlers[name](tool_input, sb)
+            out = tools.call(name, tool_input)
             print(visible(("ERROR: " if out.is_error else "") + out.content))
 
         print(f"Container {sb.name}; paths are relative to its working folder.")

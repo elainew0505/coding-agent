@@ -17,7 +17,7 @@ import anthropic
 from coding_agent.config import CONTEXT_THRESHOLD, MAX_CALLS, MODEL
 from coding_agent.prompts import SYSTEM_PROMPT
 from coding_agent.sandbox import apply_patch
-from coding_agent.tools import TOOL, ToolResult, run_command
+from coding_agent.tools import TOOL, Tools, run_command
 
 PREVIEW_LINES = 5  # lines of each command's output shown to the user (§ Output)
 
@@ -65,6 +65,7 @@ def run_task(run, model, sandbox, out=print):
     Never raises for API errors or Ctrl+C: both end the task, and the caller
     goes to review either way (D6).
     """
+    tools = Tools(sandbox, {"run_command": run_command})  # bound to the sandbox once
     while run.calls < MAX_CALLS:  # L4
         try:
             reply = model.query(run.messages)
@@ -89,9 +90,7 @@ def run_task(run, model, sandbox, out=print):
 
         try:
             results = [
-                _run_tool(block, sandbox, out)
-                for block in reply.content
-                if block.type == "tool_use"
+                _run_tool(block, tools, out) for block in reply.content if block.type == "tool_use"
             ]
         except KeyboardInterrupt:  # L8: the sandbox already killed the command
             return _stop(run, "interrupted", "Stopped by Ctrl+C.")
@@ -103,14 +102,12 @@ def run_task(run, model, sandbox, out=print):
     return _stop(run, "call_cap", f"Hit the cap of {MAX_CALLS} model calls.")
 
 
-def _run_tool(block, sandbox, out):
+def _run_tool(block, tools, out):
     """Run one tool_use block and turn the outcome into a tool_result block."""
     if block.name == "run_command":
         command = block.input.get("command", "") if isinstance(block.input, dict) else ""
         out(visible(f"$ {command}"))
-        result = run_command(block.input, sandbox)
-    else:
-        result = ToolResult(f"Unknown tool: {block.name}", is_error=True)
+    result = tools.call(block.name, block.input)
     lines = result.content.splitlines()
     if lines and lines[0].startswith("exit_code:"):
         lines = lines[1:]
