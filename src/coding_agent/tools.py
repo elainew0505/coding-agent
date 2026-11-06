@@ -188,8 +188,8 @@ READ_FILE_TOOL: BetaToolParam = {
 }
 
 
-def _numbered_rows(lines, first, last):
-    """Lines `first`..`last` (1-based) numbered like `cat -n`, stopping at the output cap.
+def _numbered_rows(lines, first, last, budget=FILE_OUTPUT_CHARS):
+    """Lines `first`..`last` (1-based) numbered like `cat -n`, stopping at `budget` characters.
 
     Returns (rows, last_shown). At least one row is shown, so a caller that
     continues from last_shown + 1 always moves on.
@@ -200,7 +200,7 @@ def _numbered_rows(lines, first, last):
         if len(line) > FILE_LINE_CHARS:
             line = line[:FILE_LINE_CHARS] + f" [line cut: {len(line)} chars]"
         row = f"{n:>6}\t{line}"
-        if rows and size + len(row) + 1 > FILE_OUTPUT_CHARS:
+        if rows and size + len(row) + 1 > budget:
             break
         rows.append(row)
         size += len(row) + 1
@@ -339,6 +339,7 @@ class EditFileInput(_PathInput):
 
     old_string: str = Field(min_length=1)  # an empty one would match everywhere
     new_string: str
+    replace_all: bool = False
 
 
 EDIT_FILE_SCHEMA = {
@@ -352,11 +353,15 @@ EDIT_FILE_SCHEMA = {
         "old_string": {
             "type": "string",
             "minLength": 1,
-            "description": "The exact text to replace, including whitespace. It must appear once.",
+            "description": "The exact text to replace, including whitespace. It must appear once, unless replace_all is true.",
         },
         "new_string": {
             "type": "string",
             "description": "The text to put in its place.",
+        },
+        "replace_all": {
+            "type": "boolean",
+            "description": "Replace every match instead of requiring exactly one. Default: false.",
         },
     },
     "required": ["path", "old_string", "new_string"],
@@ -379,6 +384,68 @@ def _first_match_lines(text, old, limit):
         found.append(text.count("\n", 0, i) + 1)
         i = text.find(old, i + len(old))
     return found
+
+
+def _edit_spans(text, old, new):
+    """For each match of `old`, the lines (start, end) its replacement fills in the new file."""
+    shift = new.count("\n") - old.count("\n")  # lines every earlier replacement added
+    extra = new.count("\n") - (1 if new.endswith("\n") else 0)
+    line, pos, k = 1, 0, 0
+    i = text.find(old)
+    while i != -1:
+        line += text.count("\n", pos, i)
+        pos = i
+        start = line + k * shift
+        yield start, start + extra
+        k += 1
+        i = text.find(old, i + len(old))
+
+
+def _show_edits(lines, spans, count):
+    """The replace_all result: windows around the edits, until the output cap.
+
+    Returns the text after the header: the windows, then a footer that lists the
+    lines of any edits not shown.
+    """
+    windows, starts, total = [], [], 0  # windows are [first, last], merged when they touch
+    for start, end in spans:
+        starts.append(start)
+        first = max(1, start - EDIT_CONTEXT_LINES)
+        last = min(len(lines), max(start, end) + EDIT_CONTEXT_LINES)
+        if windows and first <= windows[-1][1] + 1:
+            total += max(0, last - windows[-1][1])
+            windows[-1][1] = max(windows[-1][1], last)
+        else:
+            windows.append([first, last])
+            total += last - first + 1
+        if total >= FILE_OUTPUT_CHARS:  # more rows than the cap holds: enough collected
+            break
+
+    out, budget, shown_to = [], FILE_OUTPUT_CHARS, 0
+    for first, last in windows:
+        if budget <= 0:
+            break
+        gap = ["       ..."] if out else []  # marks the lines left out between two windows
+        rows, shown_to = _numbered_rows(lines, first, last, budget - sum(map(len, gap)) - len(gap))
+        out += gap + rows
+        budget -= sum(len(row) + 1 for row in gap + rows)
+        if shown_to < last:
+            break
+    if shown_to >= windows[-1][1] and len(starts) == count:
+        return "\n".join(out) + f"\n[the file now has {len(lines)} lines]"
+
+    rest = [n for n in starts if n > shown_to]
+    not_shown = len(rest) + (count - len(starts))
+    for start, _ in spans:  # the generator carries on from where the loop above stopped
+        if len(rest) >= EDIT_MATCHES_LISTED:
+            break
+        rest.append(start)
+    rest = rest[:EDIT_MATCHES_LISTED]
+    more = f" and {not_shown - len(rest)} more" if not_shown > len(rest) else ""
+    return "\n".join(out) + (
+        f"\n[stopped at the output cap after line {shown_to}; more edits at lines "
+        f"{', '.join(map(str, rest))}{more}; read_file with start_line={shown_to + 1} for the rest]"
+    )
 
 
 def edit_file(tool_input, sandbox):
@@ -425,30 +492,30 @@ def edit_file(tool_input, sandbox):
             "indentation, or read_file the area again: the file may differ from what you expect.",
             is_error=True,
         )
-    if count > 1:
+    if count > 1 and not args.replace_all:
         lines = _first_match_lines(text, old, EDIT_MATCHES_LISTED)
         more = f" and {count - len(lines)} more" if count > len(lines) else ""
         return ToolResult(
             f"old_string appears {count} times in {args.path}, at lines "
             f"{', '.join(map(str, lines))}{more}. Add surrounding lines to old_string to "
-            "make it unique.",
+            "make it unique, or set replace_all to change every one.",
             is_error=True,
         )
 
-    index = text.index(old)
-    new_text = text[:index] + new + text[index + len(old) :]
     try:
-        new_data = new_text.encode("utf-8")
+        new_size = len(data) + count * (len(new.encode("utf-8")) - len(old.encode("utf-8")))
     except UnicodeEncodeError:  # e.g. half of a surrogate pair, which JSON allows
         return ToolResult(
             "new_string can't be encoded as UTF-8, so nothing was changed.", is_error=True
         )
-    if len(new_data) > FILE_MAX_WRITE_BYTES:
+    if new_size > FILE_MAX_WRITE_BYTES:  # worked out first: building a huge result is the risk
         return ToolResult(
-            f"The edited file would be {len(new_data):,} bytes, over the {FILE_MAX_WRITE_BYTES:,} "
+            f"The edited file would be {new_size:,} bytes, over the {FILE_MAX_WRITE_BYTES:,} "
             f"bytes edit_file can write. Nothing was changed. {_USE_RUN_COMMAND}",
             is_error=True,
         )
+    new_text = text.replace(old, new)
+    new_data = new_text.encode("utf-8")
     try:
         sandbox.write_bytes(args.path, new_data)
     except SandboxError as e:
@@ -461,7 +528,12 @@ def edit_file(tool_input, sandbox):
         lines.pop()
     if not lines:
         return ToolResult(f"Edited {args.path}: the file is now empty.")
-    start = text.count("\n", 0, index) + 1
+    if count > 1:
+        spans = _edit_spans(text, old, new)
+        return ToolResult(
+            f"Edited {args.path}: {count} places replaced.\n" + _show_edits(lines, spans, count)
+        )
+    start = text.count("\n", 0, text.index(old)) + 1
     edited_to = start + new.count("\n") - (1 if new.endswith("\n") else 0)
     first = max(1, start - EDIT_CONTEXT_LINES)
     last = min(len(lines), max(start, edited_to) + EDIT_CONTEXT_LINES)
@@ -506,6 +578,10 @@ def demo(image):
             "edit_file", {"path": "demo/hello.py", "old_string": "return 'bye'", "new_string": "x"}
         )
         call("edit_file", {"path": "demo/hello.py", "old_string": "hi", "new_string": "hey"})
+        call(
+            "edit_file",
+            {"path": "demo/hello.py", "old_string": "hi", "new_string": "hey", "replace_all": True},
+        )
         call("read_file", {"path": "demo/missing.py"})
         call("read_file", {"path": "demo/hello.py", "start_line": 99})
         call("write_file", {"path": "demo", "content": "x"})

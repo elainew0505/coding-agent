@@ -43,17 +43,17 @@ Spec: `SPEC.md` § File tools (T1–T6), [0004](../docs/decisions/0004-file-tool
 **Description:** Exact-string replace (T5): `old_string` must appear once, or at least once with `replace_all`. The replace happens in host memory and the file goes back through `write_bytes`. The result shows the edited lines with 3 lines of context above and below, numbered like `read_file` and capped at 10,000 characters; with `replace_all` it gives the count, shows windows until the cap and lists the line numbers of the rest (T5).
 
 **Acceptance criteria:**
-- [ ] Zero matches, two matches without `replace_all`, old equal to new, a non-UTF-8 file, a file over 1,000,000 bytes and a `replace_all` result over 1,000,000 bytes are all `is_error` and leave the file unchanged
-- [ ] The errors for a non-UTF-8 file, a file over 1,000,000 bytes and a result over 1,000,000 bytes each point to `run_command` (T6)
-- [ ] Several matches without `replace_all` give an error that lists the line numbers of the first 10 (then "and N more"), and the file is unchanged
-- [ ] The size of a `replace_all` result is checked before it is built
-- [ ] A success shows the edit with 3 lines of context each side (fewer at the start or end of the file), with the file's real line numbers, also when the edit adds or removes lines
-- [ ] On a CRLF file, an `old_string` with plain `\n` gives the CRLF error, and one with `\r\n` edits the file
-- [ ] One Docker test edits a real file whose name and content hold shell text
+- [x] Zero matches, two matches without `replace_all`, old equal to new, a non-UTF-8 file, a file over 1,000,000 bytes and a `replace_all` result over 1,000,000 bytes are all `is_error` and leave the file unchanged
+- [x] The errors for a non-UTF-8 file, a file over 1,000,000 bytes and a result over 1,000,000 bytes each point to `run_command` (T6)
+- [x] Several matches without `replace_all` give an error that lists the line numbers of the first 10 (then "and N more"), and the file is unchanged
+- [x] The size of a `replace_all` result is checked before it is built
+- [x] A success shows the edit with 3 lines of context each side (fewer at the start or end of the file), with the file's real line numbers, also when the edit adds or removes lines
+- [x] On a CRLF file, an `old_string` with plain `\n` gives the CRLF error, and one with `\r\n` edits the file
+- [x] One Docker test edits a real file whose name and content hold shell text
 
 **Verification:**
-- [ ] Tests pass: `uv run pytest tests/test_file_tools.py` (Docker running for the one Docker test)
-- [ ] All checks pass
+- [x] Tests pass: `uv run pytest tests/test_file_tools.py` (Docker running for the one Docker test)
+- [x] All checks pass
 
 **Dependencies:** FT1
 

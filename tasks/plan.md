@@ -45,7 +45,7 @@ MVP behind Setup/Finish seams (no behaviour change)
 `read_file`, `write_file` and `edit_file` next to `run_command`, on by default, `--bash-only` to turn them off. They come first so the eval measures the agent with them, and `eval-compare` against `--bash-only` shows whether they help. Each slice is approved by the user before it starts (CLAUDE.md § Working style).
 
 - [x] Task FT1: `read_file` and `write_file`, with the sandbox methods they need
-- [ ] Task FT2: `edit_file`
+- [x] Task FT2: `edit_file`
 - [ ] Task FT3: Tool sets and `--bash-only`
 
 ### Checkpoint FT

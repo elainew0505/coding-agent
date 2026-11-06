@@ -455,6 +455,82 @@ def test_only_the_first_ten_matches_are_listed():
     assert "lines 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 and 4 more" in out.content
 
 
+def test_several_matches_error_offers_replace_all():
+    out, _ = edit({"a": b"x\nx\n"}, {"path": "a", "old_string": "x", "new_string": "w"})
+    assert out.is_error and "replace_all" in out.content
+
+
+def test_replace_all_replaces_every_match_and_says_how_many():
+    out, sb = edit(
+        {"a": b"x\ny\nx\nz\nx\n"},
+        {"path": "a", "old_string": "x", "new_string": "w", "replace_all": True},
+    )
+    assert not out.is_error
+    assert sb.writes == [("a", b"w\ny\nw\nz\nw\n")]
+    assert out.content.startswith("Edited a: 3 places replaced.\n")
+    assert "     1\tw\n     2\ty\n     3\tw\n     4\tz\n     5\tw" in out.content
+    assert out.content.endswith("[the file now has 5 lines]")
+
+
+def test_replace_all_with_one_match_works_like_a_plain_edit():
+    out, sb = edit(
+        {"a": b"x\ny\n"}, {"path": "a", "old_string": "x", "new_string": "w", "replace_all": True}
+    )
+    assert sb.writes == [("a", b"w\ny\n")]
+    assert out.content.startswith("Edited a (line 1).")
+
+
+def test_replace_all_with_no_match_is_still_an_error():
+    out, sb = edit(
+        {"a": b"x\n"}, {"path": "a", "old_string": "q", "new_string": "w", "replace_all": True}
+    )
+    assert out.is_error and "not found" in out.content
+    assert sb.writes == []
+
+
+def test_replace_all_shows_separate_windows_for_far_apart_matches():
+    text = "x\n" + "pad\n" * 20 + "x\n"
+    out, _ = edit(
+        {"a": text.encode()},
+        {"path": "a", "old_string": "x", "new_string": "w", "replace_all": True},
+    )
+    shown = [line.split("\t")[0].strip() for line in out.content.splitlines() if "\t" in line]
+    assert shown == ["1", "2", "3", "4", "19", "20", "21", "22"]
+    assert "..." in out.content
+
+
+def test_replace_all_numbers_later_windows_by_the_new_file():
+    # each replacement adds a line, so the second match moves from line 12 to line 13
+    text = "x\n" + "pad\n" * 10 + "x\n"
+    out, _ = edit(
+        {"a": text.encode()},
+        {"path": "a", "old_string": "x", "new_string": "w\nv", "replace_all": True},
+    )
+    assert "    13\tw\n    14\tv" in out.content
+
+
+def test_replace_all_stops_at_the_output_cap_and_lists_the_matches_not_shown():
+    text = ("x\n" + "pad\n" * 10) * 400
+    out, _ = edit(
+        {"a": text.encode()},
+        {"path": "a", "old_string": "x", "new_string": "w", "replace_all": True},
+    )
+    assert "400 places replaced" in out.content
+    assert len(out.content) <= FILE_OUTPUT_CHARS + 500
+    footer = out.content.rsplit("\n", 1)[1]
+    assert "more edits at lines" in footer and "and " in footer and "more" in footer
+
+
+def test_a_replace_all_result_over_the_write_cap_is_refused_before_it_is_built():
+    # built, this would be 200 MB; the size is worked out from the match count instead
+    files = {"a": b"a" * 200_000}
+    out, sb = edit(
+        files, {"path": "a", "old_string": "a", "new_string": "b" * 1_000, "replace_all": True}
+    )
+    assert out.is_error and "run_command" in out.content
+    assert sb.writes == []
+
+
 def test_an_edit_that_changes_nothing_is_an_error():
     out, sb = edit({"a": b"x\n"}, {"path": "a", "old_string": "x", "new_string": "x"})
     assert out.is_error
@@ -556,6 +632,8 @@ def test_edit_file_schema_agrees_with_the_model():
         == generated["required"]
         == ["path", "old_string", "new_string"]
     )
+    assert props["replace_all"]["type"] == "boolean"
+    assert EditFileInput.model_fields["replace_all"].default is False
     assert props.keys() == generated["properties"].keys()
     for name in ("path", "old_string"):
         assert props[name]["minLength"] == generated["properties"][name]["minLength"] == 1

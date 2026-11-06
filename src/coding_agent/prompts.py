@@ -69,7 +69,7 @@ Replace one exact piece of text in an existing file, and see the result.
 use write_file to create one.
 - `old_string` must match the file exactly, including whitespace and \
 indentation, and must appear once. If it appears more than once, add \
-surrounding lines to make it unique.
+surrounding lines to make it unique, or set `replace_all` to change every one.
 - The result shows the edited lines with {EDIT_CONTEXT_LINES} lines of context on each side, \
 numbered.
 - A file over {FILE_MAX_BYTES:,} bytes, or one that isn't UTF-8, can't be edited: \
