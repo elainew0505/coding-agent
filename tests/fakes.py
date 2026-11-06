@@ -99,9 +99,10 @@ class FakeSandbox:
     `write_bytes` stores what it is given.
     """
 
-    def __init__(self, result=None, error=None, files=None):
+    def __init__(self, result=None, error=None, files=None, write_error=None):
         self.result = result or CommandResult(0, "")
         self.error = error
+        self.write_error = write_error  # fails writes only, so a read-then-write tool can be tested
         self.files = files or {}
         self.commands = []
         self.reads = []
@@ -115,8 +116,9 @@ class FakeSandbox:
 
     def write_bytes(self, path, data):
         self.writes.append((path, data))
-        if self.error:
-            raise self.error
+        failure = self.error or self.write_error
+        if failure:
+            raise failure
         self.files[path] = data
 
     def read_bytes(self, path, limit):

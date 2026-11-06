@@ -4,6 +4,7 @@ so prompt caching keeps hitting (CLAUDE.md § Claude API conventions).
 """
 
 from coding_agent.config import (
+    EDIT_CONTEXT_LINES,
     FILE_LINE_CHARS,
     FILE_MAX_BYTES,
     FILE_MAX_WRITE_BYTES,
@@ -58,4 +59,19 @@ Write a whole file: create it, with any missing folders, or replace it with `con
 - `path` is relative to the working folder, or absolute.
 - An existing file is replaced entirely, so `content` must be all of the new file.
 - `content` is at most {FILE_MAX_WRITE_BYTES:,} bytes.\
+"""
+
+# What the model is told about edit_file (SPEC.md T5). Like the others, it names no folder.
+EDIT_FILE_DESCRIPTION = f"""\
+Replace one exact piece of text in an existing file, and see the result.
+
+- `path` is relative to the working folder, or absolute. The file must exist: \
+use write_file to create one.
+- `old_string` must match the file exactly, including whitespace and \
+indentation, and must appear once. If it appears more than once, add \
+surrounding lines to make it unique.
+- The result shows the edited lines with {EDIT_CONTEXT_LINES} lines of context on each side, \
+numbered.
+- A file over {FILE_MAX_BYTES:,} bytes, or one that isn't UTF-8, can't be edited: \
+use run_command (`sed -i`, or a short Python script).\
 """

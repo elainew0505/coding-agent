@@ -1,6 +1,6 @@
 """
 tools.py - the tools the model can call: run_command (SPEC.md § The run_command
-tool) and the file tools read_file and write_file (§ File tools).
+tool) and the file tools read_file, write_file and edit_file (§ File tools).
 
 The model sends JSON; we validate it, act in the sandbox, and hand back text for
 the tool_result block.
@@ -27,6 +27,8 @@ from pydantic import (
 
 from coding_agent.config import (
     DEFAULT_TIMEOUT,
+    EDIT_CONTEXT_LINES,
+    EDIT_MATCHES_LISTED,
     FILE_BINARY_SNIFF,
     FILE_LINE_CHARS,
     FILE_MAX_BYTES,
@@ -35,7 +37,12 @@ from coding_agent.config import (
     IMAGE,
     MAX_TIMEOUT,
 )
-from coding_agent.prompts import READ_FILE_DESCRIPTION, TOOL_DESCRIPTION, WRITE_FILE_DESCRIPTION
+from coding_agent.prompts import (
+    EDIT_FILE_DESCRIPTION,
+    READ_FILE_DESCRIPTION,
+    TOOL_DESCRIPTION,
+    WRITE_FILE_DESCRIPTION,
+)
 from coding_agent.sandbox import Sandbox, SandboxError
 
 
@@ -122,14 +129,12 @@ def run_command(tool_input, sandbox):
 # --- read_file (SPEC.md T3) -----------------------------------------------------
 
 
-class ReadFileInput(BaseModel):
-    """What the model may send to read_file. Checked before anything is read."""
+class _PathInput(BaseModel):
+    """What every file tool takes: a path (a NUL byte can never be part of one)."""
 
     model_config = ConfigDict(extra="forbid")
 
     path: str = Field(min_length=1)
-    start_line: int | None = Field(default=None, ge=1)
-    end_line: int | None = Field(default=None, ge=1)
 
     @field_validator("path")
     @classmethod
@@ -137,6 +142,13 @@ class ReadFileInput(BaseModel):
         if "\x00" in value:
             raise ValueError("path must not contain a NUL byte")
         return value
+
+
+class ReadFileInput(_PathInput):
+    """What the model may send to read_file. Checked before anything is read."""
+
+    start_line: int | None = Field(default=None, ge=1)
+    end_line: int | None = Field(default=None, ge=1)
 
     @model_validator(mode="after")
     def in_order(self):
@@ -174,6 +186,26 @@ READ_FILE_TOOL: BetaToolParam = {
     "description": READ_FILE_DESCRIPTION,
     "input_schema": READ_FILE_SCHEMA,
 }
+
+
+def _numbered_rows(lines, first, last):
+    """Lines `first`..`last` (1-based) numbered like `cat -n`, stopping at the output cap.
+
+    Returns (rows, last_shown). At least one row is shown, so a caller that
+    continues from last_shown + 1 always moves on.
+    """
+    rows, size, n = [], 0, first
+    while n <= last:
+        line = lines[n - 1]
+        if len(line) > FILE_LINE_CHARS:
+            line = line[:FILE_LINE_CHARS] + f" [line cut: {len(line)} chars]"
+        row = f"{n:>6}\t{line}"
+        if rows and size + len(row) + 1 > FILE_OUTPUT_CHARS:
+            break
+        rows.append(row)
+        size += len(row) + 1
+        n += 1
+    return rows, n - 1
 
 
 def read_file(tool_input, sandbox):
@@ -219,18 +251,7 @@ def read_file(tool_input, sandbox):
         )
     end = min(args.end_line or total, total)
 
-    rows, size, n = [], 0, start
-    while n <= end:
-        line = lines[n - 1]
-        if len(line) > FILE_LINE_CHARS:
-            line = line[:FILE_LINE_CHARS] + f" [line cut: {len(line)} chars]"
-        row = f"{n:>6}\t{line}"
-        if rows and size + len(row) + 1 > FILE_OUTPUT_CHARS:
-            break  # always show at least one line, so the next start_line moves on
-        rows.append(row)
-        size += len(row) + 1
-        n += 1
-    last = n - 1
+    rows, last = _numbered_rows(lines, start, end)
 
     if last < total:  # stopped by the range or the output cap
         of_total = "" if cut else f" of {total}"  # a cut file's real total is unknown
@@ -249,20 +270,10 @@ def read_file(tool_input, sandbox):
 # --- write_file (SPEC.md T4) ----------------------------------------------------
 
 
-class WriteFileInput(BaseModel):
+class WriteFileInput(_PathInput):
     """What the model may send to write_file. Checked before anything is written."""
 
-    model_config = ConfigDict(extra="forbid")
-
-    path: str = Field(min_length=1)
     content: str
-
-    @field_validator("path")
-    @classmethod
-    def no_nul(cls, value):
-        if "\x00" in value:
-            raise ValueError("path must not contain a NUL byte")
-        return value
 
 
 WRITE_FILE_SCHEMA = {
@@ -320,13 +331,162 @@ def write_file(tool_input, sandbox):
     return ToolResult(f"Wrote {count} line{'' if count == 1 else 's'} to {args.path}")
 
 
+# --- edit_file (SPEC.md T5) ----------------------------------------------------
+
+
+class EditFileInput(_PathInput):
+    """What the model may send to edit_file. Checked before anything is read."""
+
+    old_string: str = Field(min_length=1)  # an empty one would match everywhere
+    new_string: str
+
+
+EDIT_FILE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The file to edit: relative to the working folder, or absolute.",
+        },
+        "old_string": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The exact text to replace, including whitespace. It must appear once.",
+        },
+        "new_string": {
+            "type": "string",
+            "description": "The text to put in its place.",
+        },
+    },
+    "required": ["path", "old_string", "new_string"],
+    "additionalProperties": False,
+}
+
+EDIT_FILE_TOOL: BetaToolParam = {
+    "name": "edit_file",
+    "description": EDIT_FILE_DESCRIPTION,
+    "input_schema": EDIT_FILE_SCHEMA,
+}
+
+_USE_RUN_COMMAND = "Use run_command instead (`sed -i`, or a short Python script)."
+
+
+def _first_match_lines(text, old, limit):
+    """The line number where each of the first `limit` matches of `old` starts."""
+    found, i = [], text.find(old)
+    while i != -1 and len(found) < limit:  # not all of them: a huge file could have millions
+        found.append(text.count("\n", 0, i) + 1)
+        i = text.find(old, i + len(old))
+    return found
+
+
+def edit_file(tool_input, sandbox):
+    """Replace one exact, unique piece of text and show where it landed (T5)."""
+    try:
+        args = EditFileInput.model_validate(tool_input)
+    except ValidationError as e:
+        return _invalid_input(e)
+    old, new = args.old_string, args.new_string
+    if old == new:
+        return ToolResult(
+            "old_string and new_string are the same, so the edit would change nothing.",
+            is_error=True,
+        )
+
+    try:
+        data, cut = sandbox.read_bytes(args.path, FILE_MAX_BYTES)
+    except SandboxError as e:
+        return ToolResult(f"Cannot edit {args.path}: {e}", is_error=True)
+    if cut:
+        return ToolResult(
+            f"{args.path} is longer than {FILE_MAX_BYTES:,} bytes, so edit_file can't edit it "
+            f"safely. {_USE_RUN_COMMAND}",
+            is_error=True,
+        )
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return ToolResult(
+            f"{args.path} isn't valid UTF-8, so edit_file can't edit it safely. {_USE_RUN_COMMAND}",
+            is_error=True,
+        )
+
+    count = text.count(old)
+    if count == 0:
+        crlf = (
+            " The file uses CRLF line endings: put \\r\\n in old_string and new_string, "
+            "or use write_file."
+            if "\r\n" in text
+            else ""
+        )
+        return ToolResult(
+            f"old_string was not found in {args.path}.{crlf} Check its whitespace and "
+            "indentation, or read_file the area again: the file may differ from what you expect.",
+            is_error=True,
+        )
+    if count > 1:
+        lines = _first_match_lines(text, old, EDIT_MATCHES_LISTED)
+        more = f" and {count - len(lines)} more" if count > len(lines) else ""
+        return ToolResult(
+            f"old_string appears {count} times in {args.path}, at lines "
+            f"{', '.join(map(str, lines))}{more}. Add surrounding lines to old_string to "
+            "make it unique.",
+            is_error=True,
+        )
+
+    index = text.index(old)
+    new_text = text[:index] + new + text[index + len(old) :]
+    try:
+        new_data = new_text.encode("utf-8")
+    except UnicodeEncodeError:  # e.g. half of a surrogate pair, which JSON allows
+        return ToolResult(
+            "new_string can't be encoded as UTF-8, so nothing was changed.", is_error=True
+        )
+    if len(new_data) > FILE_MAX_WRITE_BYTES:
+        return ToolResult(
+            f"The edited file would be {len(new_data):,} bytes, over the {FILE_MAX_WRITE_BYTES:,} "
+            f"bytes edit_file can write. Nothing was changed. {_USE_RUN_COMMAND}",
+            is_error=True,
+        )
+    try:
+        sandbox.write_bytes(args.path, new_data)
+    except SandboxError as e:
+        return ToolResult(f"Cannot write {args.path}: {e}", is_error=True)
+
+    # Show the edit with its neighbours, numbered as in the file now (T5). The edited lines
+    # run from where the match started to the line holding the last character of new_string.
+    lines = new_text.split("\n")
+    if lines[-1] == "":
+        lines.pop()
+    if not lines:
+        return ToolResult(f"Edited {args.path}: the file is now empty.")
+    start = text.count("\n", 0, index) + 1
+    edited_to = start + new.count("\n") - (1 if new.endswith("\n") else 0)
+    first = max(1, start - EDIT_CONTEXT_LINES)
+    last = min(len(lines), max(start, edited_to) + EDIT_CONTEXT_LINES)
+    rows, shown = _numbered_rows(lines, first, last)
+    footer = f"[lines {first}-{shown} of {len(lines)}]"
+    if shown < last:
+        footer = (
+            f"[lines {first}-{shown} of {len(lines)}; the edit goes on: read_file with "
+            f"start_line={shown + 1} for the rest]"
+        )
+    return ToolResult(f"Edited {args.path} (line {start}).\n" + "\n".join(rows) + "\n" + footer)
+
+
 # --- demo: the tools by hand, with you playing the model -----------------------
 
 
 def demo(image):
     from coding_agent.agent import visible  # here, not at the top: agent.py imports this module
 
-    handlers = {"run_command": run_command, "read_file": read_file, "write_file": write_file}
+    handlers = {
+        "run_command": run_command,
+        "read_file": read_file,
+        "write_file": write_file,
+        "edit_file": edit_file,
+    }
     with Sandbox(image) as sb:
 
         def call(name, tool_input):
@@ -339,8 +499,13 @@ def demo(image):
         call("write_file", {"path": "demo/hello.py", "content": hello})
         call("read_file", {"path": "demo/hello.py"})
         call("read_file", {"path": "demo/hello.py", "start_line": 3, "end_line": 4})
+        call("edit_file", {"path": "demo/hello.py", "old_string": "'hi'", "new_string": "'hello'"})
         call("run_command", {"command": "ls demo && python demo/hello.py"})
         print("\n--- things that go wrong are results, not crashes ---")
+        call(
+            "edit_file", {"path": "demo/hello.py", "old_string": "return 'bye'", "new_string": "x"}
+        )
+        call("edit_file", {"path": "demo/hello.py", "old_string": "hi", "new_string": "hey"})
         call("read_file", {"path": "demo/missing.py"})
         call("read_file", {"path": "demo/hello.py", "start_line": 99})
         call("write_file", {"path": "demo", "content": "x"})

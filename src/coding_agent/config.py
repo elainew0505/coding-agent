@@ -30,6 +30,8 @@ FILE_MAX_WRITE_BYTES = FILE_MAX_BYTES  # write_file refuses more content than th
 FILE_OUTPUT_CHARS = 10_000  # one read_file result stops here
 FILE_LINE_CHARS = 2_000  # a longer line is cut
 FILE_BINARY_SNIFF = 8_000  # a NUL byte in this many first bytes means "binary"
+EDIT_CONTEXT_LINES = 3  # lines of context shown above and below an edit
+EDIT_MATCHES_LISTED = 10  # line numbers listed when old_string isn't unique
 
 # --- copy-in deny list (S9) --------------------------------------------------
 # Never copied, even if git tracks them. Anything copied in can be read by the

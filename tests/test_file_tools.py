@@ -18,6 +18,7 @@ import pytest
 
 from coding_agent import tools
 from coding_agent.config import (
+    EDIT_CONTEXT_LINES,
     FILE_LINE_CHARS,
     FILE_MAX_BYTES,
     FILE_MAX_WRITE_BYTES,
@@ -25,12 +26,16 @@ from coding_agent.config import (
 )
 from coding_agent.sandbox import Sandbox, SandboxError
 from coding_agent.tools import (
+    EDIT_FILE_SCHEMA,
+    EDIT_FILE_TOOL,
     READ_FILE_SCHEMA,
     READ_FILE_TOOL,
     WRITE_FILE_SCHEMA,
     WRITE_FILE_TOOL,
+    EditFileInput,
     ReadFileInput,
     WriteFileInput,
+    edit_file,
     read_file,
     write_file,
 )
@@ -321,6 +326,251 @@ def test_write_file_tool_definition_shape():
     assert "/workspace" not in description  # mode-neutral: the folder is in the first message
 
 
+# --- edit_file (T5) ------------------------------------------------------------
+
+
+def edit(files, tool_input, **kwargs):
+    sb = FakeSandbox(files=files, **kwargs)
+    return edit_file(tool_input, sb), sb
+
+
+def test_a_unique_match_is_replaced_and_the_edit_is_shown_with_its_line_number():
+    out, sb = edit(
+        {"a.py": b"x = 1\ny = 2\nz = 3\n"},
+        {"path": "a.py", "old_string": "x = 1", "new_string": "x = 10"},
+    )
+    assert sb.writes == [("a.py", b"x = 10\ny = 2\nz = 3\n")]
+    assert (
+        out.content
+        == "Edited a.py (line 1).\n     1\tx = 10\n     2\ty = 2\n     3\tz = 3\n[lines 1-3 of 3]"
+    )
+    assert not out.is_error
+
+
+def test_the_edit_is_shown_with_three_lines_of_context_each_side():
+    assert EDIT_CONTEXT_LINES == 3
+    out, _ = edit(
+        {"a.txt": lines_file(20)},
+        {"path": "a.txt", "old_string": "line 10\n", "new_string": "TEN\n"},
+    )
+    assert out.content.startswith("Edited a.txt (line 10).\n     7\tline 7\n")
+    assert "    10\tTEN\n" in out.content
+    assert out.content.endswith("    13\tline 13\n[lines 7-13 of 20]")
+
+
+def test_context_stops_at_the_start_and_the_end_of_the_file():
+    first, _ = edit(
+        {"a": lines_file(20)}, {"path": "a", "old_string": "line 2\n", "new_string": "TWO\n"}
+    )
+    assert first.content.endswith("     5\tline 5\n[lines 1-5 of 20]")
+    last, _ = edit(
+        {"a": lines_file(20)}, {"path": "a", "old_string": "line 20\n", "new_string": "END\n"}
+    )
+    assert last.content.startswith("Edited a (line 20).\n    17\tline 17\n")
+    assert last.content.endswith("    20\tEND\n[lines 17-20 of 20]")
+
+
+def test_an_edit_that_adds_lines_shows_the_new_numbers_and_the_new_total():
+    out, _ = edit(
+        {"a": lines_file(10)},
+        {"path": "a", "old_string": "line 5\n", "new_string": "five a\nfive b\nfive c\n"},
+    )
+    assert "     5\tfive a\n     6\tfive b\n     7\tfive c\n     8\tline 6\n" in out.content
+    assert out.content.endswith("[lines 2-10 of 12]")  # new lines 5-7, and 3 lines each side
+
+
+def test_an_edit_that_removes_lines_shows_the_join_and_the_new_total():
+    out, sb = edit(
+        {"a": lines_file(10)}, {"path": "a", "old_string": "line 5\nline 6\n", "new_string": ""}
+    )
+    assert sb.writes[0][1] == b"line 1\nline 2\nline 3\nline 4\nline 7\nline 8\nline 9\nline 10\n"
+    assert out.content.startswith("Edited a (line 5).\n     2\tline 2\n")
+    assert "     5\tline 7\n" in out.content
+    assert out.content.endswith("[lines 2-8 of 8]")
+
+
+def test_a_multi_line_old_string_matches_across_lines():
+    out, sb = edit(
+        {"a": b"def f():\n    return 1\n"},
+        {
+            "path": "a",
+            "old_string": "def f():\n    return 1",
+            "new_string": "def f():\n    return 2",
+        },
+    )
+    assert sb.writes[0][1] == b"def f():\n    return 2\n"
+    assert not out.is_error
+
+
+def test_deleting_everything_says_the_file_is_empty():
+    out, sb = edit({"a": b"gone\n"}, {"path": "a", "old_string": "gone\n", "new_string": ""})
+    assert sb.writes == [("a", b"")]
+    assert out.content == "Edited a: the file is now empty."
+
+
+def test_the_shown_edit_stops_at_the_output_cap_and_says_where_to_read_on():
+    big = "".join(f"new {i}\n" for i in range(5_000))
+    out, _ = edit({"a": b"old\n"}, {"path": "a", "old_string": "old\n", "new_string": big})
+    body, footer = out.content.rsplit("\n", 1)
+    assert len(body) <= FILE_OUTPUT_CHARS + 100
+    assert "read_file" in footer and "start_line=" in footer
+
+
+def test_no_match_is_an_error_that_says_what_to_check_and_changes_nothing():
+    out, sb = edit({"a": b"hello\n"}, {"path": "a", "old_string": "helo", "new_string": "x"})
+    assert out.is_error
+    assert "not found" in out.content
+    assert "read_file" in out.content  # re-read: it may have changed or differ in whitespace
+    assert sb.writes == []
+
+
+def test_no_match_on_a_crlf_file_names_the_line_endings():
+    files = {"w.txt": b"a\r\nb\r\n"}
+    out, sb = edit(files, {"path": "w.txt", "old_string": "a\nb", "new_string": "x"})
+    assert out.is_error
+    assert "CRLF" in out.content and "\\r\\n" in out.content and "write_file" in out.content
+    assert sb.writes == []
+
+
+def test_a_crlf_old_string_edits_a_crlf_file():
+    out, sb = edit(
+        {"w.txt": b"a\r\nb\r\n"}, {"path": "w.txt", "old_string": "a\r\nb", "new_string": "x\r\ny"}
+    )
+    assert not out.is_error
+    assert sb.writes == [("w.txt", b"x\r\ny\r\n")]
+
+
+def test_several_matches_are_an_error_that_lists_their_line_numbers():
+    out, sb = edit({"a": b"x\ny\nx\nz\nx\n"}, {"path": "a", "old_string": "x", "new_string": "w"})
+    assert out.is_error
+    assert "3 times" in out.content
+    assert "lines 1, 3, 5" in out.content
+    assert "surrounding" in out.content
+    assert sb.writes == []
+
+
+def test_only_the_first_ten_matches_are_listed():
+    out, _ = edit({"a": b"x\n" * 14}, {"path": "a", "old_string": "x", "new_string": "w"})
+    assert "14 times" in out.content
+    assert "lines 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 and 4 more" in out.content
+
+
+def test_an_edit_that_changes_nothing_is_an_error():
+    out, sb = edit({"a": b"x\n"}, {"path": "a", "old_string": "x", "new_string": "x"})
+    assert out.is_error
+    assert "same" in out.content
+    assert sb.reads == [] and sb.writes == []
+
+
+def test_a_file_that_is_not_utf8_points_to_run_command():
+    out, sb = edit(
+        {"a": "caf\xe9\n".encode("latin-1")}, {"path": "a", "old_string": "x", "new_string": "y"}
+    )
+    assert out.is_error
+    assert "UTF-8" in out.content and "run_command" in out.content
+    assert sb.writes == []
+
+
+def test_a_file_over_the_read_cap_points_to_run_command(monkeypatch):
+    monkeypatch.setattr(tools, "FILE_MAX_BYTES", 20)
+    out, sb = edit({"big": b"a" * 21}, {"path": "big", "old_string": "a", "new_string": "b"})
+    assert out.is_error
+    assert "20 bytes" in out.content and "run_command" in out.content
+    assert sb.writes == []
+
+
+def test_a_file_of_exactly_the_read_cap_can_be_edited(monkeypatch):
+    monkeypatch.setattr(tools, "FILE_MAX_BYTES", 20)
+    out, sb = edit({"f": b"a" * 19 + b"b"}, {"path": "f", "old_string": "b", "new_string": "c"})
+    assert not out.is_error
+    assert sb.writes == [("f", b"a" * 19 + b"c")]
+
+
+def test_a_result_over_the_write_cap_points_to_run_command_and_writes_nothing(monkeypatch):
+    monkeypatch.setattr(tools, "FILE_MAX_WRITE_BYTES", 30)
+    out, sb = edit({"a": b"aaaa\n"}, {"path": "a", "old_string": "aaaa", "new_string": "b" * 40})
+    assert out.is_error
+    assert "30 bytes" in out.content and "run_command" in out.content
+    assert sb.writes == []
+
+
+def test_a_new_string_that_cannot_be_encoded_is_an_error_not_a_crash():
+    out, sb = edit(
+        {"a": b"x\n"}, {"path": "a", "old_string": "x", "new_string": "half a pair: \ud800"}
+    )
+    assert out.is_error
+    assert "UTF-8" in out.content
+    assert sb.writes == []
+
+
+def test_editing_a_missing_file_is_an_error_with_the_reason():
+    out, _ = edit({}, {"path": "nope.py", "old_string": "x", "new_string": "y"})
+    assert out.is_error
+    assert "Cannot edit nope.py" in out.content
+    assert "No such file" in out.content
+
+
+@pytest.mark.parametrize(
+    "tool_input",
+    [
+        {},
+        {"path": "a", "new_string": "y"},
+        {"path": "a", "old_string": "x"},
+        {"path": "a", "old_string": "", "new_string": "y"},  # would match everywhere
+        {"path": "", "old_string": "x", "new_string": "y"},
+        {"path": "a\x00b", "old_string": "x", "new_string": "y"},
+        {"path": "a", "old_string": "x", "new_string": 5},
+        {"path": "a", "old_string": "x", "new_string": "y", "mode": "0755"},
+    ],
+)
+def test_edit_with_invalid_input_is_an_error_and_nothing_is_read_or_written(tool_input):
+    out, sb = edit({"a": b"x\n"}, tool_input)
+    assert out.is_error
+    assert out.content.startswith("Invalid input: ")
+    assert sb.reads == [] and sb.writes == []
+
+
+def test_a_failed_write_is_an_error_with_the_reason():
+    out, _ = edit(
+        {"a": b"x\n"},
+        {"path": "a", "old_string": "x", "new_string": "y"},
+        write_error=SandboxError("sh: 1: cannot create a: Read-only file system"),
+    )
+    assert out.is_error
+    assert "Cannot write a" in out.content and "Read-only" in out.content
+
+
+def test_edit_ctrl_c_is_not_swallowed():
+    with pytest.raises(KeyboardInterrupt):
+        edit_file(
+            {"path": "a", "old_string": "x", "new_string": "y"},
+            FakeSandbox(error=KeyboardInterrupt()),
+        )
+
+
+def test_edit_file_schema_agrees_with_the_model():
+    generated = EditFileInput.model_json_schema()
+    props = EDIT_FILE_SCHEMA["properties"]
+    assert (
+        EDIT_FILE_SCHEMA["required"]
+        == generated["required"]
+        == ["path", "old_string", "new_string"]
+    )
+    assert props.keys() == generated["properties"].keys()
+    for name in ("path", "old_string"):
+        assert props[name]["minLength"] == generated["properties"][name]["minLength"] == 1
+    assert props["new_string"]["type"] == generated["properties"]["new_string"]["type"] == "string"
+    assert EDIT_FILE_SCHEMA["additionalProperties"] is generated["additionalProperties"] is False
+
+
+def test_edit_file_tool_definition_shape():
+    assert EDIT_FILE_TOOL["name"] == "edit_file"
+    assert EDIT_FILE_TOOL["input_schema"] is EDIT_FILE_SCHEMA
+    description = EDIT_FILE_TOOL.get("description", "")
+    assert description.strip()
+    assert "/workspace" not in description  # mode-neutral: the folder is in the first message
+
+
 # --- real container ------------------------------------------------------------
 
 
@@ -377,6 +627,44 @@ def test_writing_over_a_folder_is_an_error_not_a_crash(container):
     out = write_file({"path": "pkg", "content": "x"}, container)
     assert out.is_error
     assert "Is a directory" in out.content
+
+
+def test_editing_a_real_file_whose_name_and_content_hold_shell_text(container):
+    path = 'x"; touch pwned_q; echo "y'
+    original = 'name = "$(touch /tmp/pwned_c)"\ntick = `touch /tmp/pwned_c`\n'
+    container.write_bytes(path, original.encode())
+    out = edit_file(
+        {
+            "path": path,
+            "old_string": "$(touch /tmp/pwned_c)",
+            "new_string": "'; touch /tmp/pwned_c; '",
+        },
+        container,
+    )
+    assert not out.is_error
+    data, _ = container.read_bytes(path, 1000)
+    assert data.decode() == original.replace("$(touch /tmp/pwned_c)", "'; touch /tmp/pwned_c; '")
+    assert container.run("ls -A /tmp /workspace | grep -x 'pwned_.*'").exit_code == 1
+    assert not any(e.name.startswith("pwned") for e in os.scandir("/tmp"))
+
+
+def test_editing_keeps_the_files_executable_bit(container):
+    container.write_bytes("run.sh", b"#!/bin/sh\necho one\n")
+    container.run("chmod +x run.sh")
+    assert not edit_file(
+        {"path": "run.sh", "old_string": "one", "new_string": "two"}, container
+    ).is_error
+    assert container.run("test -x run.sh && ./run.sh").output == "two\n"
+
+
+def test_a_crlf_file_in_a_real_container_needs_crlf_in_old_string(container):
+    container.write_bytes("w.txt", b"a\r\nb\r\n")
+    plain = edit_file({"path": "w.txt", "old_string": "a\nb", "new_string": "x"}, container)
+    assert plain.is_error and "CRLF" in plain.content
+    assert container.read_bytes("w.txt", 100)[0] == b"a\r\nb\r\n"  # unchanged
+    crlf = edit_file({"path": "w.txt", "old_string": "a\r\nb", "new_string": "x\r\ny"}, container)
+    assert not crlf.is_error
+    assert container.read_bytes("w.txt", 100)[0] == b"x\r\ny\r\n"
 
 
 # --- run by hand -----------------------------------------------------------------
