@@ -17,7 +17,7 @@ import anthropic
 from coding_agent.config import CONTEXT_THRESHOLD, MAX_CALLS, MODEL
 from coding_agent.prompts import SYSTEM_PROMPT
 from coding_agent.sandbox import apply_patch
-from coding_agent.tools import TOOL, Tools, run_command
+from coding_agent.tools import Tools, definitions
 
 PREVIEW_LINES = 5  # lines of each command's output shown to the user (§ Output)
 
@@ -65,7 +65,7 @@ def run_task(run, model, sandbox, out=print):
     Never raises for API errors or Ctrl+C: both end the task, and the caller
     goes to review either way (D6).
     """
-    tools = Tools(sandbox, {"run_command": run_command})  # bound to the sandbox once
+    tools = Tools(sandbox, model.tool_set)  # bound to the sandbox once
     while run.calls < MAX_CALLS:  # L4
         try:
             reply = model.query(run.messages)
@@ -166,7 +166,7 @@ def review(diff, root, ask=None, out=print):
 # --- trajectory (§ Trajectory) -----------------------------------------------
 
 
-def write_trajectory(root, task, run, outcome, model=MODEL):
+def write_trajectory(root, task, run, outcome, model=MODEL, tool_set="bash"):
     """Save the run to .agent/trajectories/<timestamp>.json and return the path.
 
     Holds the request settings, every message and the result. Never the API
@@ -178,7 +178,8 @@ def write_trajectory(root, task, run, outcome, model=MODEL):
         "task": task,
         "model": model,
         "system": SYSTEM_PROMPT,
-        "tools": [TOOL],
+        "tool_set": tool_set,
+        "tools": definitions(tool_set),
         "messages": run.messages,
         "stop_reason": run.stop_reason or "crashed",  # run_task always sets one when it returns
         "detail": run.detail,

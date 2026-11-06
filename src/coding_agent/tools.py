@@ -550,13 +550,31 @@ def edit_file(tool_input, sandbox):
 # --- the registry (SPEC.md T1) --------------------------------------------------
 
 
+# Each set maps a tool's name to (its definition for the API, its handler).
+_RUN_COMMAND = (TOOL, run_command)
+TOOL_SETS = {
+    "bash": {"run_command": _RUN_COMMAND},
+    "all": {
+        "run_command": _RUN_COMMAND,
+        "read_file": (READ_FILE_TOOL, read_file),
+        "write_file": (WRITE_FILE_TOOL, write_file),
+        "edit_file": (EDIT_FILE_TOOL, edit_file),
+    },
+}
+
+
+def definitions(tool_set):
+    """What the API is told about a set's tools."""
+    return [definition for definition, _ in TOOL_SETS[tool_set].values()]
+
+
 class Tools:
-    """The tools one run may use, bound to its sandbox: the loop calls `call(name, input)`
+    """The tools of one set, bound to a run's sandbox: the loop calls `call(name, input)`
     and needs to know neither the handlers nor the sandbox."""
 
-    def __init__(self, sandbox, handlers):
+    def __init__(self, sandbox, tool_set):
         self.sandbox = sandbox
-        self.handlers = handlers  # name -> handler(tool_input, sandbox)
+        self.handlers = {name: handler for name, (_, handler) in TOOL_SETS[tool_set].items()}
 
     def call(self, name, tool_input):
         handler = self.handlers.get(name)
@@ -571,14 +589,8 @@ class Tools:
 def demo(image):
     from coding_agent.agent import visible  # here, not at the top: agent.py imports this module
 
-    handlers = {
-        "run_command": run_command,
-        "read_file": read_file,
-        "write_file": write_file,
-        "edit_file": edit_file,
-    }
     with Sandbox(image) as sb:
-        tools = Tools(sb, handlers)
+        tools = Tools(sb, "all")
 
         def call(name, tool_input):
             print(f"\n> {name} {visible(json.dumps(tool_input))}")

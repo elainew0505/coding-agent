@@ -22,7 +22,7 @@ from coding_agent.config import CONTEXT_THRESHOLD, MAX_CALLS
 from coding_agent.model import FALLBACK_BETA, FALLBACK_MODELS, Model
 from coding_agent.prompts import SYSTEM_PROMPT
 from coding_agent.sandbox import CommandResult
-from coding_agent.tools import TOOL
+from coding_agent.tools import TOOL, definitions
 
 from fakes import FakeClient, FakeModel, FakeSandbox, reply
 
@@ -31,8 +31,8 @@ def quiet(*_):
     """Swallow the loop's printing."""
 
 
-def go(*replies, sandbox=None):
-    model = FakeModel(*replies)
+def go(*replies, sandbox=None, tool_set="bash"):
+    model = FakeModel(*replies, tool_set=tool_set)
     sandbox = sandbox or FakeSandbox(CommandResult(0, "ok\n"))
     return run_task(Run.for_task("fix the bug"), model, sandbox, out=quiet), model, sandbox
 
@@ -152,6 +152,32 @@ def test_prints_commands_and_text():
 
 
 # --- the model wrapper -------------------------------------------------------
+
+
+def test_a_file_tool_call_runs_when_the_set_has_it():
+    sb = FakeSandbox(files={"a.py": b"x = 1\n"})
+    run, _, _ = go(
+        reply(("read_file", {"path": "a.py"})), reply(text="ok"), sandbox=sb, tool_set="all"
+    )
+    [result] = run.messages[2]["content"]
+    assert not result["is_error"] and "x = 1" in result["content"]
+
+
+def test_a_tool_outside_the_runs_set_is_an_error_result_and_the_run_goes_on():
+    sb = FakeSandbox(files={"a.py": b"x = 1\n"})
+    run, _, _ = go(reply(("read_file", {"path": "a.py"})), reply(text="ok"), sandbox=sb)
+    [result] = run.messages[2]["content"]
+    assert result["is_error"] and result["content"] == "Unknown tool: read_file"
+    assert sb.reads == [] and run.stop_reason == "done"
+
+
+def test_the_model_sends_the_tools_of_its_set():
+    client = FakeClient(reply("ls"), reply("ls"))
+    Model(client=client).query([{"role": "user", "content": "a"}])
+    Model(tool_set="all", client=client).query([{"role": "user", "content": "a"}])
+    bash, everything = client.requests
+    assert bash["tools"] == definitions("bash") == [TOOL]
+    assert everything["tools"] == definitions("all")
 
 
 def test_every_request_has_the_same_system_and_tools():

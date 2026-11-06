@@ -22,7 +22,7 @@ from coding_agent.tools import (
     TOOL,
     RunCommandInput,
     Tools,
-    read_file,
+    definitions,
     run_command,
 )
 
@@ -101,26 +101,46 @@ def test_tool_definition_shape():
 # --- run by hand -------------------------------------------------------------
 
 
-# --- the registry: tools.call(name, tool_input), bound to the sandbox once -----
+# --- the tool sets and the registry: tools.call(name, input), bound to the sandbox once ---
+
+
+def test_the_bash_set_is_run_command_alone():
+    assert definitions("bash") == [TOOL]
+
+
+def test_the_all_set_adds_the_three_file_tools():
+    assert [d["name"] for d in definitions("all")] == [
+        "run_command",
+        "read_file",
+        "write_file",
+        "edit_file",
+    ]
 
 
 def test_call_runs_the_named_tool_with_the_bound_sandbox():
     sb = FakeSandbox(CommandResult(0, "hi\n"))
-    out = Tools(sb, {"run_command": run_command}).call("run_command", {"command": "echo hi"})
+    out = Tools(sb, "bash").call("run_command", {"command": "echo hi"})
     assert sb.commands == [("echo hi", DEFAULT_TIMEOUT)]
     assert out.content == "exit_code: 0\nhi\n"
 
 
+def test_a_file_tool_runs_in_the_all_set():
+    sb = FakeSandbox(files={"a": b"x\n"})
+    out = Tools(sb, "all").call("read_file", {"path": "a"})
+    assert not out.is_error and "x" in out.content
+
+
 def test_an_unknown_tool_is_an_error_result_not_a_crash():
-    out = Tools(FakeSandbox(), {"run_command": run_command}).call("nope", {})
+    out = Tools(FakeSandbox(), "all").call("nope", {})
     assert out.is_error
     assert out.content == "Unknown tool: nope"
 
 
-def test_a_tool_outside_the_given_set_is_unknown():
+def test_a_tool_outside_the_set_is_unknown_and_touches_nothing():
     sb = FakeSandbox(files={"a": b"x\n"})
-    out = Tools(sb, {"read_file": read_file}).call("run_command", {"command": "ls"})
-    assert out.is_error and sb.commands == []
+    out = Tools(sb, "bash").call("read_file", {"path": "a"})
+    assert out.is_error and out.content == "Unknown tool: read_file"
+    assert sb.reads == []
 
 
 if __name__ == "__main__":

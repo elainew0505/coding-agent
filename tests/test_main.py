@@ -153,6 +153,18 @@ def test_trajectory_holds_the_whole_run_and_no_key(repo, monkeypatch):
     assert data["messages"][1]["content"][1]["input"] == {"command": "ls"}
 
 
+def test_trajectory_records_the_tool_set_and_its_tools(repo):
+    run = Run(messages=[], stop_reason="done")
+    data = json.loads(write_trajectory(repo, "t", run, "applied", tool_set="all").read_text())
+    assert data["tool_set"] == "all"
+    assert [t["name"] for t in data["tools"]] == [
+        "run_command",
+        "read_file",
+        "write_file",
+        "edit_file",
+    ]
+
+
 def test_trajectory_is_written_even_if_the_run_never_started(repo):
     data = json.loads(write_trajectory(repo, "t", None, "not reviewed").read_text())
     assert data["stop_reason"] == "not started"

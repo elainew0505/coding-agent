@@ -15,6 +15,7 @@ def reply(*commands, text="", stop_reason=None, input_tokens=100, output_tokens=
     reply("ls", "pytest")                -> two run_command calls (stop_reason tool_use)
     reply(text="Done.")                  -> a final answer (end_turn)
     reply("ls", stop_reason="max_tokens") -> a cut-off reply holding a tool call
+    reply(("read_file", {"path": "a"}))  -> a call to another tool, as (name, input)
     Built with model_validate, so pydantic rejects shapes the SDK wouldn't produce.
     """
     content = [{"type": "text", "text": text}] if text else []
@@ -22,8 +23,8 @@ def reply(*commands, text="", stop_reason=None, input_tokens=100, output_tokens=
         {
             "type": "tool_use",
             "id": f"toolu_{next(_ids)}",
-            "name": "run_command",
-            "input": {"command": command},
+            "name": command[0] if isinstance(command, tuple) else "run_command",
+            "input": command[1] if isinstance(command, tuple) else {"command": command},
         }
         for command in commands
     ]
@@ -50,8 +51,9 @@ class FakeModel:
     """Returns scripted replies in order (or raises one, if it's an exception).
     Records the history it was given on each call."""
 
-    def __init__(self, *replies):
+    def __init__(self, *replies, tool_set="bash"):
         self.replies = list(replies)
+        self.tool_set = tool_set  # the loop builds its registry from this, as with Model
         self.seen = []
 
     def query(self, messages):

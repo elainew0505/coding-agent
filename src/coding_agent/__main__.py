@@ -29,6 +29,7 @@ def main(argv=None, model=None, image=IMAGE):
     """
     args = sys.argv[1:] if argv is None else argv
     model_name = MODEL
+    tool_set = "bash"  # --bash-only and the "all" default come in a later slice
     if len(args) >= 2 and args[0] == "--model":
         model_name, args = args[1], args[2:]
     if len(args) != 1 or not args[0].strip() or args[0].startswith("-"):
@@ -60,7 +61,7 @@ def main(argv=None, model=None, image=IMAGE):
 
             print(f"Model: {model_name}")
             run = Run.for_task(task)  # held here, so a crash still leaves its history
-            run_task(run, model or Model(model_name), sandbox)
+            run_task(run, model or Model(model_name, tool_set=tool_set), sandbox)
             if run.detail:
                 print(run.detail)
             outcome = review(sandbox.diff(), root)  # D6: every run ends in review
@@ -70,7 +71,7 @@ def main(argv=None, model=None, image=IMAGE):
     except KeyboardInterrupt:  # outside the loop (copy-in, diff): nothing to review
         print("\nStopped.")
     finally:
-        path = write_trajectory(root, task, run, outcome, model_name)
+        path = write_trajectory(root, task, run, outcome, model_name, tool_set)
         if run:
             print(
                 f"Stop: {run.stop_reason} · {run.calls} model calls · "
