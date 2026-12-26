@@ -54,6 +54,27 @@ Option 3, as specified in `SPEC.md` § File tools (T1–T6):
 - More code in `tools.py` to maintain: three input models, schemas and handlers.
 - Left out for now, to revisit after the first eval run: a closest-match suggestion when `edit_file` finds no match (it needs a similarity search), and post-edit syntax or lint checks (they need tools in every task image, and the container has no network). The CRLF hint and the line numbers of non-unique matches cover the common cases; the trajectories, which hold every tool result, will show how often an edit fails and whether more is needed.
 
+## `read_file` compared with the CodeCrafters agent
+
+Checked on 2026-12-26 against every point in that repo's note, `notes/decisions/005-read-line-numbers-and-ranges.md`. The choices that already have a row in "Questions decided" aren't repeated.
+
+| Point in its note | `read_file` | Why |
+|---|---|---|
+| Limit the result or the file? | The result, plus the 1,000,000-byte stop | A big file stays readable in parts, and asking for a huge range can't get around the limit |
+| What counts toward the limit? | The numbered lines; not the footer | The line numbers cost context too |
+| Limit in bytes or characters? | Characters for the result, bytes for the file | Characters are only a rough guide to cost for non-English text; the result limit is small enough for that not to matter |
+| Number every read, or only parts? | Every read | One format, and Claude always knows where it is |
+| How are lines counted? | From 1, split only on `\n` | The numbers agree with `grep -n`, so a search result can be passed straight in |
+| A range past the end of the file | Shows the lines that exist | It usually means "the rest" |
+| A start past the end, below 1, or after the end line | An error that says what is wrong | Claude can correct it in one step |
+| An empty file | `(empty file)` | It can't be mistaken for a failed call |
+| One very long line | Cut at 2,000 characters, with its length. That repo returns an error | The rest of the file still shows |
+| Windows line endings | The `\r` is kept. That repo hides it | `edit_file` matches exactly, so Claude needs to see it |
+| Text that isn't UTF-8 | Shown, with `�` for what can't be decoded. That repo returns an error | Most of the file is still useful, and `edit_file` refuses to change it |
+| Should searching be part of reading? | No, use `grep` through `run_command` | Finding and fetching are different jobs |
+
+Known limitations, all shared with that repo: the output doesn't show whether the file ends with a newline; an invisible marker at the start of some Windows files (a BOM) shows up in line 1; and each call has its own limit, so many reads in one turn can still add up.
+
 ## Review notes
 
 What the review before PR #11 found:
