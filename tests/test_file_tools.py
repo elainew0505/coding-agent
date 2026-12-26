@@ -15,7 +15,7 @@ import sys
 
 import pytest
 
-from coding_agent import tools
+from coding_agent import file_tools
 from coding_agent.config import (
     EDIT_CONTEXT_LINES,
     FILE_LINE_CHARS,
@@ -23,8 +23,7 @@ from coding_agent.config import (
     FILE_MAX_WRITE_BYTES,
     FILE_OUTPUT_CHARS,
 )
-from coding_agent.sandbox import SandboxError
-from coding_agent.tools import (
+from coding_agent.file_tools import (
     EDIT_FILE_SCHEMA,
     EDIT_FILE_TOOL,
     READ_FILE_SCHEMA,
@@ -38,6 +37,7 @@ from coding_agent.tools import (
     read_file,
     write_file,
 )
+from coding_agent.sandbox import SandboxError
 
 from fakes import FakeSandbox  # tests/fakes.py
 
@@ -140,7 +140,7 @@ def test_output_stops_at_the_cap_and_continuing_covers_every_line_once():
 
 
 def test_a_file_longer_than_the_read_cap_says_so_and_points_to_run_command(monkeypatch):
-    monkeypatch.setattr(tools, "FILE_MAX_BYTES", 20)
+    monkeypatch.setattr(file_tools, "FILE_MAX_BYTES", 20)
     # 20 bytes hold "line 1\nline 2\nline 3": line 3 has no newline yet, so it is cut in half.
     out, _ = read({"big": lines_file(5)}, {"path": "big"})
     assert out.content.startswith("     1\tline 1\n     2\tline 2\n[lines 1-2;")
@@ -150,7 +150,7 @@ def test_a_file_longer_than_the_read_cap_says_so_and_points_to_run_command(monke
 
 
 def test_a_start_line_past_the_read_cap_is_not_reported_as_past_the_end(monkeypatch):
-    monkeypatch.setattr(tools, "FILE_MAX_BYTES", 20)
+    monkeypatch.setattr(file_tools, "FILE_MAX_BYTES", 20)
     out, _ = read({"big": lines_file(5000)}, {"path": "big", "start_line": 50})
     assert out.is_error
     assert "past the 20 bytes that can be read" in out.content
@@ -159,14 +159,14 @@ def test_a_start_line_past_the_read_cap_is_not_reported_as_past_the_end(monkeypa
 
 
 def test_a_single_line_longer_than_the_read_cap_is_shown_not_dropped(monkeypatch):
-    monkeypatch.setattr(tools, "FILE_MAX_BYTES", 50)
+    monkeypatch.setattr(file_tools, "FILE_MAX_BYTES", 50)
     out, _ = read({"one": b"a" * 200}, {"path": "one"})
     assert not out.is_error
     assert out.content.startswith("     1\t" + "a" * 50)
 
 
 def test_the_path_in_the_sed_hint_is_shell_quoted(monkeypatch):
-    monkeypatch.setattr(tools, "FILE_MAX_BYTES", 20)
+    monkeypatch.setattr(file_tools, "FILE_MAX_BYTES", 20)
     out, _ = read({"my file; x": lines_file(5)}, {"path": "my file; x"})
     assert "sed -n '3,102p' 'my file; x'" in out.content
 
@@ -547,7 +547,7 @@ def test_a_file_that_is_not_utf8_points_to_run_command():
 
 
 def test_a_file_over_the_read_cap_points_to_run_command(monkeypatch):
-    monkeypatch.setattr(tools, "FILE_MAX_BYTES", 20)
+    monkeypatch.setattr(file_tools, "FILE_MAX_BYTES", 20)
     out, sb = edit({"big": b"a" * 21}, {"path": "big", "old_string": "a", "new_string": "b"})
     assert out.is_error
     assert "20 bytes" in out.content and "run_command" in out.content
@@ -555,14 +555,14 @@ def test_a_file_over_the_read_cap_points_to_run_command(monkeypatch):
 
 
 def test_a_file_of_exactly_the_read_cap_can_be_edited(monkeypatch):
-    monkeypatch.setattr(tools, "FILE_MAX_BYTES", 20)
+    monkeypatch.setattr(file_tools, "FILE_MAX_BYTES", 20)
     out, sb = edit({"f": b"a" * 19 + b"b"}, {"path": "f", "old_string": "b", "new_string": "c"})
     assert not out.is_error
     assert sb.writes == [("f", b"a" * 19 + b"c")]
 
 
 def test_a_result_over_the_write_cap_points_to_run_command_and_writes_nothing(monkeypatch):
-    monkeypatch.setattr(tools, "FILE_MAX_WRITE_BYTES", 30)
+    monkeypatch.setattr(file_tools, "FILE_MAX_WRITE_BYTES", 30)
     out, sb = edit({"a": b"aaaa\n"}, {"path": "a", "old_string": "aaaa", "new_string": "b" * 40})
     assert out.is_error
     assert "30 bytes" in out.content and "run_command" in out.content

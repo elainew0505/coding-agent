@@ -19,12 +19,12 @@ import pytest
 from coding_agent.config import (
     FILE_MAX_BYTES,
 )
-from coding_agent.sandbox import Sandbox
-from coding_agent.tools import (
+from coding_agent.file_tools import (
     edit_file,
     read_file,
     write_file,
 )
+from coding_agent.sandbox import Sandbox
 
 
 @pytest.fixture
