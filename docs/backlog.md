@@ -7,15 +7,17 @@ What's done, what's next, and ideas for later. When something is picked up, it g
 | Feature | Note | Where | Date |
 |---|---|---|---|
 | **The first version (MVP):** one task per run in a Docker sandbox; you review the diff | [0001](decisions/0001-sandbox-instead-of-approvals.md), [0002](decisions/0002-copy-in-diff-out.md) | PR #7 | 2026-11-02 |
-| **File tools:** `read_file`, `write_file`, `edit_file`, and `--bash-only` to turn them off | [0004](decisions/0004-file-tools.md) | PR #11 | 2026-12-26 |
+| **File tools:** `read_file`, `write_file`, `edit_file`, and `--bash-only` to turn them off | [0004](decisions/0004-read-file.md), [0005](decisions/0005-write-file.md), [0006](decisions/0006-edit-file.md), [0007](decisions/0007-run-command.md) | PR #11 | 2026-12-26 |
+| **Tidying the repo:** test folders, one note per feature, `docs/`, `file_tools.py` | | PR #12 | 2026-12-26 |
 
 ## Now
 
-**Tidying the repo**, with no change in what the agent does:
+**Reviewing each tool**, one at a time, and fixing what's worth fixing:
 
-- [x] Tests: unit tests in `tests/`, tests that start a container in `tests/e2e/`
-- [x] Notes: one note per feature, this backlog, and every document in `docs/`
-- [x] Code: the file tools have their own module, `file_tools.py`
+- [x] `read_file`: warn that line numbers aren't part of the file
+- [x] `write_file`: point to `edit_file` for changing part of a file
+- [x] `edit_file`: warn about mixed line endings, and clearer wording for `replace_all` and deleting
+- [x] `run_command`: output in order, no wrong "timed out", and how to see output that was cut
 
 ## Next
 
@@ -28,8 +30,16 @@ What's done, what's next, and ideas for later. When something is picked up, it g
 
 | Feature | Notes |
 |---|---|
-| **The eval** (`coding-agent eval`, Phase 1): 50 SWE-bench tasks, with pass rate and cost | Fully planned: [0005](decisions/0005-eval.md), [SPEC-Phase1.md](SPEC-Phase1.md) |
+| **The eval** (`coding-agent eval`, Phase 1): 50 SWE-bench tasks, with pass rate and cost | Fully planned: [0008](decisions/0008-eval.md), [SPEC-Phase1.md](SPEC-Phase1.md) |
 | Follow-up tasks in one session, todo lists, project instruction files, history summaries | Phase 2 |
 | Branch and commit on your repo, network access per command, auto-approve rules | Phase 3 |
 | MCP, session resume, a full-screen terminal interface | Phase 4 |
-| Suggest the closest match when `edit_file` finds none; check syntax after an edit | Left out of [0004](decisions/0004-file-tools.md) until the eval shows how often edits fail |
+| Bigger limits than 10,000 characters for `read_file` and command output | Fewer calls on medium-sized files, but the context fills faster. The eval should pick the number ([0004](decisions/0004-read-file.md)) |
+| Make the limit of 50 model calls an option | Long tasks may need more, and a cheap trial fewer |
+| Save long command output to a file in the container, so Claude can read the middle | Today the middle is lost, and Claude has to run the command again |
+| Refuse to edit or replace a file Claude hasn't read, or that changed since | Stops Claude overwriting something it never saw. Needs memory between tool calls. A smaller step: `write_file` says whether it created or replaced the file |
+| Let Claude undo its changes to one file | It has no git in the workspace, so it can't restore the original. You can only apply or discard the whole diff |
+| Finish a write completely or not at all | An interrupted write can leave a half-written file, but only in the copy |
+| Let `read_file` show images | For screenshots and diagrams; today they're refused as binary |
+| Several edits in one `edit_file` call | Fewer calls when one file needs many small changes |
+| Suggest the closest match when `edit_file` finds none; check syntax after an edit | Left out of [0006](decisions/0006-edit-file.md) until the eval shows how often edits fail |

@@ -75,6 +75,26 @@ def test_timeout_stops_the_command_and_the_next_one_works(sb):
     assert "ok" in sb.run("echo ok").output
 
 
+def test_a_limit_the_command_set_itself_is_not_reported_as_our_timeout(sb):
+    # `timeout` exits with 124 whoever started it, so the exit code alone can't tell.
+    r = sb.run("timeout 1 sleep 5", timeout=60)
+    assert r.exit_code == 124
+    assert not r.timed_out
+    assert "timed out" not in r.output
+
+
+def test_errors_and_output_come_back_in_the_order_they_were_printed(sb):
+    for _ in range(5):  # the order used to vary from run to run
+        r = sb.run("echo a; echo b >&2; echo c; echo d >&2; echo e")
+        assert r.output == "a\nb\nc\nd\ne\n"
+
+
+def test_shell_text_in_a_command_reaches_its_shell_unchanged(sb):
+    text = """"; touch /tmp/pwned; $(touch /tmp/pwned) `touch /tmp/pwned` $1 ${2} 'x'"""
+    assert sb.run(f"cat <<'EOF'\n{text}\nEOF").output == text + "\n"
+    assert sb.run("test -e /tmp/pwned").exit_code == 1
+
+
 def test_timeout_is_clamped_to_the_maximum(sb):
     # Asking for more than MAX_TIMEOUT still runs; it's just clamped.
     assert sb.run("true", timeout=MAX_TIMEOUT * 10).exit_code == 0
@@ -91,6 +111,9 @@ def test_huge_output_is_capped_with_head_and_tail(sb):
     assert len(r.output) < 10_200
     assert r.output.startswith("1\n2\n3\n")
     assert r.output.rstrip().endswith("1000000")
+    # Not a file in the workspace: that would end up in the diff.
+    assert "> /tmp/out.txt 2>&1" in r.output
+    assert "if the command is safe to repeat" in r.output
     assert "[truncated " in r.output
 
 

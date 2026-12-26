@@ -7,7 +7,7 @@ This file describes what the agent does today. The rules have IDs (S1, L1, T1...
 The design follows [mini-swe-agent](https://github.com/SWE-agent/mini-swe-agent): one task per run, a fresh shell for every command, and a plain list of messages saved at the end as a trajectory. Two things differ:
 
 - **Native tool calling.** Claude calls tools through the API instead of writing a bash block that the harness parses out of its text. Malformed output is impossible, and a task ends when Claude stops calling tools, so no completion marker is needed. We don't use the Anthropic-defined `bash` tool, because its contract is a persistent shell session.
-- **File tools.** Reading and editing files have their own tools, so Claude doesn't have to get `sed` and heredoc quoting right for every edit ([0004](decisions/0004-file-tools.md)). `--bash-only` turns them off, so the eval can compare the two.
+- **File tools.** Reading and editing files have their own tools, so Claude doesn't have to get `sed` and heredoc quoting right for every edit ([0007](decisions/0007-run-command.md)). `--bash-only` turns them off, so the eval can compare the two.
 
 ## Scope
 
@@ -107,10 +107,10 @@ COPYFILE_DISABLE=1 tar -c --no-xattrs --null --no-recursion -T - \
 | --- | --- |
 | Input | `command` (non-empty string), `timeout` (integer seconds, default 60, 1–300) |
 | Validation | A pydantic model `RunCommandInput` validates the input before anything runs; on failure the pydantic error message goes back as an `is_error` result. The tool's `input_schema` is a hand-written constant next to the model in `tools.py`, with a unit test checking that the two agree, so it stays byte-identical across turns |
-| Runs as | `docker exec -w /workspace agent-<id> timeout <t> bash -lc <command>`, passed to `subprocess` as an argument list, never a string with `shell=True`. A string would let the host shell interpret the command, so `"; rm -rf ~"` would run on your machine |
-| Returns | Text: `exit_code: <n>` on the first line, then combined stdout and stderr |
-| Output cap | 10,000 characters: the first 5,000 and last 5,000 with `[truncated N chars]` between. Output is read in chunks while the command runs, keeping only the first 5,000, a rolling last 5,000 and a count, so a command that prints forever can't fill host memory. Bytes are decoded as UTF-8 with `errors="replace"` |
-| On timeout | The in-container `timeout` kills the command (exit 124); the host gets `timeout + 10` as a backstop |
+| Runs as | `docker exec -w /workspace agent-<id> bash -c 'exec timeout "$1" bash -lc "$2" 2>&1' bash <t> <command>`, passed to `subprocess` as an argument list, never a string with `shell=True`. A string would let the host shell interpret the command, so `"; rm -rf ~"` would run on your machine |
+| Returns | Text: `exit_code: <n>` on the first line, then stdout and stderr in the order they were printed (joined inside the container) |
+| Output cap | 10,000 characters: the first 5,000 and last 5,000 with `[truncated N chars. …]` between, which says to send the output to a file in `/tmp` to see the rest (a file in the workspace would be in the diff). Output is read in chunks while the command runs, keeping only the first 5,000, a rolling last 5,000 and a count, so a command that prints forever can't fill host memory. Bytes are decoded as UTF-8 with `errors="replace"` |
+| On timeout | The in-container `timeout` kills the command (exit 124); it counts as our timeout only if the full time has passed, because a command that uses `timeout` itself also exits with 124. The host gets `timeout + 10` as a backstop |
 | Approval | None per command; the diff review is the checkpoint |
 
 The tool description names no folder and no git rule, so the same text works in every mode (§ First message). It tells the model:
@@ -125,7 +125,7 @@ Known limitation: PID 1 is `sleep`, which never reaps orphaned processes, so kil
 
 ## File tools
 
-Three tools for reading and editing files, next to `run_command` ([0004](decisions/0004-file-tools.md)). Each one runs inside the container through `docker exec` with an argument list, like `run_command`; the file's bytes pass through the host process's memory, but nothing is written to or read from your disk. Each has a pydantic input model and a hand-written `input_schema`, checked against each other by a unit test.
+Three tools for reading and editing files, next to `run_command` (reasons: [read](decisions/0004-read-file.md), [write](decisions/0005-write-file.md), [edit](decisions/0006-edit-file.md)). Each one runs inside the container through `docker exec` with an argument list, like `run_command`; the file's bytes pass through the host process's memory, but nothing is written to or read from your disk. Each has a pydantic input model and a hand-written `input_schema`, checked against each other by a unit test.
 
 ### T1: Tool sets
 
@@ -148,11 +148,13 @@ Input: `{path, start_line?, end_line?}`. Returns the lines with their numbers, l
 - **Footer:** gives the lines shown, the total, and the `start_line` to continue from.
 - **A longer file:** the footer (or the error for a `start_line` past the cut) says only the first 1,000,000 bytes can be read, and to use `run_command` for later lines, e.g. `sed -n '50000,50100p' <path>`.
 - **A binary file** (a NUL byte in its first 8,000 bytes) is an error.
+- **Line numbers:** the descriptions of `read_file` and `edit_file` say the line number and tab before each line are not part of the file.
 
 ### T4: `write_file`
 
 Input: `{path, content}`. Writes the whole file, creating it and any missing folders, or replacing it. Returns the line count written.
 
+- **Choosing a tool:** the description says to use `edit_file` to change part of a file.
 - **Limit:** content is at most 1,000,000 bytes once encoded as UTF-8. Content that can't be encoded is an `is_error` result.
 - **Safety:** the bytes go in on `docker exec -i` stdin to `sh -c 'mkdir -p … && cat > "$1"'`, with the path as `$1`, so no part of the path or content is ever parsed as shell.
 
@@ -160,19 +162,21 @@ Input: `{path, content}`. Writes the whole file, creating it and any missing fol
 
 Input: `{path, old_string, new_string, replace_all?}`. Replaces `old_string`, which must appear exactly once, or at least once with `replace_all`.
 
-Matching is exact, and line endings are never converted. The replace happens in host memory, and the file is written back as in T4.
+Matching is exact: line endings are never converted, and a line number copied from `read_file` is not stripped. The replace happens in host memory, and the file is written back as in T4.
 
 **On success** it returns:
 
 - The edited lines with 3 lines of context above and below, numbered like `read_file` and stopping at 10,000 characters. The model sees where the edit landed without a second read.
 - With `replace_all`: how many places changed, windows around them until the cap, and the line numbers of the rest.
 
+- If the edit added LF lines to a file that was all CRLF: a warning that the file now has both. The edit is kept.
+
 **These are `is_error` results** that say what to do next, and leave the file unchanged:
 
 | Problem | What the error adds |
 | --- | --- |
 | No match | If the file contains `\r\n`: it uses CRLF line endings, so put `\r\n` in `old_string` and `new_string`, or use `write_file` |
-| More than one match without `replace_all` | The line numbers of the first 10 matches (then "and N more"), and to add surrounding lines or use `replace_all` |
+| More than one match without `replace_all` | The line numbers of the first 10 matches (then "and N more"), and to add surrounding lines, or use `replace_all` only if every one should change |
 | `old_string` equal to `new_string` | The edit would change nothing |
 | A file that isn't valid UTF-8, or a file or result over 1,000,000 bytes | What to do with `run_command` instead (T6) |
 

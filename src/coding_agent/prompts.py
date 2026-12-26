@@ -87,6 +87,8 @@ Read a text file and get its lines back, each with its line number.
 - `start_line` and `end_line` (1-based, inclusive) read part of a file. The \
 result ends with a footer that gives the lines shown and the `start_line` to \
 continue from.
+- The line number and tab before each line are not part of the file: leave them \
+out of edit_file's `old_string` and `new_string`.
 - A result stops at {FILE_OUTPUT_CHARS:,} characters, and a line at \
 {FILE_LINE_CHARS:,}.
 - Only the first {FILE_MAX_BYTES:,} bytes of a file can be read: use run_command \
@@ -98,7 +100,8 @@ WRITE_FILE_DESCRIPTION = f"""\
 Write a whole file: create it, with any missing folders, or replace it with `content`.
 
 - `path` is relative to the working folder, or absolute.
-- An existing file is replaced entirely, so `content` must be all of the new file.
+- An existing file is replaced entirely, so `content` must be all of the new \
+file. To change part of a file, use edit_file instead.
 - `content` is at most {FILE_MAX_WRITE_BYTES:,} bytes.\
 """
 
@@ -110,7 +113,9 @@ Replace one exact piece of text in an existing file, and see the result.
 use write_file to create one.
 - `old_string` must match the file exactly, including whitespace and \
 indentation, and must appear once. If it appears more than once, add \
-surrounding lines to make it unique, or set `replace_all` to change every one.
+surrounding lines to make it unique; set `replace_all` only if every one should change.
+- The line number and tab that read_file shows before each line are not part of \
+the file: leave them out of `old_string` and `new_string`.
 - The result shows the edited lines with {EDIT_CONTEXT_LINES} lines of context on each side, \
 numbered.
 - A file over {FILE_MAX_BYTES:,} bytes, or one that isn't UTF-8, can't be edited: \

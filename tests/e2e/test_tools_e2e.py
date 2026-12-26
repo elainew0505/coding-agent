@@ -59,6 +59,15 @@ def test_a_50_mb_file_is_read_up_to_the_cap_and_says_it_was_cut(container, monke
     assert "past the 1,000,000 bytes that can be read" in past.content
 
 
+def test_line_numbers_agree_with_grep_n(container):
+    # Each of these is a line break to str.splitlines(), but not to grep.
+    content = "one\rstill 1\ntwo\x0cstill 2\nthree\u2028still 3\nfour\x85still 4\nTARGET\n"
+    write_file({"path": "odd.txt", "content": content}, container)
+    number = int(container.run("grep -n TARGET odd.txt").output.split(":")[0])
+    out = read_file({"path": "odd.txt", "start_line": number, "end_line": number}, container)
+    assert out.content == f"{number:>6}\tTARGET\n[lines {number}-{number} of 5]"
+
+
 def test_shell_text_through_write_file_is_written_exactly_and_nothing_runs(container, tmp_path):
     path = 'x"; touch pwned_q; echo "y'  # a shell would run this
     content = '"; touch /tmp/pwned_c; $(touch /tmp/pwned_c) `touch /tmp/pwned_c`\n'

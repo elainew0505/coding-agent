@@ -139,6 +139,20 @@ def test_output_stops_at_the_cap_and_continuing_covers_every_line_once():
     assert seen == list(range(1, 5_001))
 
 
+def test_asking_for_a_huge_range_does_not_get_around_the_output_cap():
+    tool_input = {"path": "big.txt", "start_line": 1, "end_line": 5_000}
+    out, _ = read({"big.txt": lines_file(5_000)}, tool_input)
+    body, footer = out.content.rsplit("\n", 1)
+    assert len(body) <= FILE_OUTPUT_CHARS
+    assert "continue with start_line=" in footer
+
+
+def test_windows_line_endings_are_shown():
+    # edit_file matches exactly, so Claude has to see the \r to put it in old_string.
+    out, _ = read({"a.txt": b"one\r\ntwo\r\n"}, {"path": "a.txt"})
+    assert out.content == "     1\tone\r\n     2\ttwo\r\n[lines 1-2 of 2]"
+
+
 def test_a_file_longer_than_the_read_cap_says_so_and_points_to_run_command(monkeypatch):
     monkeypatch.setattr(file_tools, "FILE_MAX_BYTES", 20)
     # 20 bytes hold "line 1\nline 2\nline 3": line 3 has no newline yet, so it is cut in half.
@@ -323,6 +337,11 @@ def test_write_file_tool_definition_shape():
     description = WRITE_FILE_TOOL.get("description", "")
     assert description.strip()
     assert "/workspace" not in description  # mode-neutral: the folder is in the first message
+
+
+def test_claude_is_told_to_change_part_of_a_file_with_edit_file():
+    # Rewriting a whole file to change one line is slow and can alter other lines.
+    assert "To change part of a file, use edit_file" in WRITE_FILE_TOOL.get("description", "")
 
 
 # --- edit_file (T5) ------------------------------------------------------------
@@ -646,6 +665,60 @@ def test_edit_file_tool_definition_shape():
     description = EDIT_FILE_TOOL.get("description", "")
     assert description.strip()
     assert "/workspace" not in description  # mode-neutral: the folder is in the first message
+
+
+MIXED = "now has both CRLF and LF line endings"
+
+
+@pytest.mark.parametrize("replace_all", [False, True])
+def test_adding_an_lf_line_to_a_crlf_file_is_done_but_warned_about(replace_all):
+    sb = FakeSandbox(files={"a": b"one\r\ntwo\r\ntwo!\r\n"})
+    old = "two" if replace_all else "one"
+    tool_input = {"path": "a", "old_string": old, "new_string": "x\ny", "replace_all": replace_all}
+    out = edit_file(tool_input, sb)
+    assert not out.is_error
+    assert sb.writes[0][1].count(b"x\ny") == (2 if replace_all else 1)
+    assert MIXED in out.content
+    assert "\\r\\n in new_string" in out.content
+
+
+@pytest.mark.parametrize(
+    "data, old, new",
+    [
+        (b"one\r\ntwo\r\n", "one", "x\r\ny"),  # the added line is CRLF too
+        (b"one\r\ntwo\r\n", "one", "x"),  # no line added
+        (b"one\ntwo\n", "one", "x\ny"),  # an LF file
+        (b"one\r\ntwo\n", "one", "x\ny"),  # mixed before the edit
+        (b"one\r\ntwo", "\r\n", "\n"),  # every ending converted: nothing is mixed
+    ],
+)
+def test_no_line_ending_warning_when_the_edit_did_not_mix_them(data, old, new):
+    sb = FakeSandbox(files={"a": data})
+    out = edit_file({"path": "a", "old_string": old, "new_string": new}, sb)
+    assert not out.is_error
+    assert MIXED not in out.content
+
+
+def test_replace_all_is_only_suggested_when_every_match_should_change():
+    # Offered as an equal choice, it is an easy way past the error that edits too much.
+    sb = FakeSandbox(files={"a": b"x\nx\n"})
+    out = edit_file({"path": "a", "old_string": "x", "new_string": "y"}, sb)
+    assert "Only if every one should change" in out.content
+    assert "only if every one should change" in EDIT_FILE_TOOL.get("description", "")
+
+
+def test_claude_is_told_that_an_empty_new_string_deletes_the_text():
+    assert "empty to delete" in EDIT_FILE_SCHEMA["properties"]["new_string"]["description"]
+
+
+@pytest.mark.parametrize("tool", [READ_FILE_TOOL, EDIT_FILE_TOOL], ids=lambda t: t["name"])
+def test_claude_is_warned_that_line_numbers_are_not_part_of_the_file(tool):
+    # edit_file doesn't strip a copied number, so both descriptions have to warn about it.
+    description = tool.get("description", "")
+    assert "line number and tab" in description
+    assert "not part of the file" in description
+    # In old_string a copied number fails the edit; in new_string it ends up in the file.
+    assert "`old_string` and `new_string`" in description
 
 
 # --- run by hand -----------------------------------------------------------------

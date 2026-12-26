@@ -265,7 +265,7 @@ EDIT_FILE_SCHEMA = {
         },
         "new_string": {
             "type": "string",
-            "description": "The text to put in its place.",
+            "description": "The text to put in its place; empty to delete it.",
         },
         "replace_all": {
             "type": "boolean",
@@ -406,7 +406,7 @@ def edit_file(tool_input, sandbox):
         return ToolResult(
             f"old_string appears {count} times in {args.path}, at lines "
             f"{', '.join(map(str, lines))}{more}. Add surrounding lines to old_string to "
-            "make it unique, or set replace_all to change every one.",
+            "make it unique. Only if every one should change, set replace_all.",
             is_error=True,
         )
 
@@ -429,6 +429,15 @@ def edit_file(tool_input, sandbox):
     except SandboxError as e:
         return ToolResult(f"Cannot write {args.path}: {e}", is_error=True)
 
+    # Matching is exact, so an LF line added to a CRLF file stays LF: say so (T5).
+    was_all_crlf = "\n" in text and text.count("\n") == text.count("\r\n")
+    mixed = (
+        " The file now has both CRLF and LF line endings, because the new text added LF ones: "
+        "edit those lines again with \\r\\n in new_string."
+        if was_all_crlf and 0 < new_text.count("\r\n") < new_text.count("\n")
+        else ""
+    )
+
     # Show the edit with its neighbours, numbered as in the file now (T5). The edited lines
     # run from where the match started to the line holding the last character of new_string.
     lines = new_text.split("\n")
@@ -439,7 +448,8 @@ def edit_file(tool_input, sandbox):
     if count > 1:
         spans = _edit_spans(text, old, new)
         return ToolResult(
-            f"Edited {args.path}: {count} places replaced.\n" + _show_edits(lines, spans, count)
+            f"Edited {args.path}: {count} places replaced.{mixed}\n"
+            + _show_edits(lines, spans, count)
         )
     start = text.count("\n", 0, text.index(old)) + 1
     edited_to = start + new.count("\n") - (1 if new.endswith("\n") else 0)
@@ -452,4 +462,6 @@ def edit_file(tool_input, sandbox):
             f"[lines {first}-{shown} of {len(lines)}; the edit goes on: read_file with "
             f"start_line={shown + 1} for the rest]"
         )
-    return ToolResult(f"Edited {args.path} (line {start}).\n" + "\n".join(rows) + "\n" + footer)
+    return ToolResult(
+        f"Edited {args.path} (line {start}).{mixed}\n" + "\n".join(rows) + "\n" + footer
+    )
