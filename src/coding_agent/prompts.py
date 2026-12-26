@@ -100,7 +100,8 @@ WRITE_FILE_DESCRIPTION = f"""\
 Write a whole file: create it, with any missing folders, or replace it with `content`.
 
 - `path` is relative to the working folder, or absolute.
-- An existing file is replaced entirely, so `content` must be all of the new file.
+- An existing file is replaced entirely, so `content` must be all of the new \
+file. To change part of a file, use edit_file instead.
 - `content` is at most {FILE_MAX_WRITE_BYTES:,} bytes.\
 """
 

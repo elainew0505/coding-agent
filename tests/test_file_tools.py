@@ -339,6 +339,11 @@ def test_write_file_tool_definition_shape():
     assert "/workspace" not in description  # mode-neutral: the folder is in the first message
 
 
+def test_claude_is_told_to_change_part_of_a_file_with_edit_file():
+    # Rewriting a whole file to change one line is slow and can alter other lines.
+    assert "To change part of a file, use edit_file" in WRITE_FILE_TOOL.get("description", "")
+
+
 # --- edit_file (T5) ------------------------------------------------------------
 
 

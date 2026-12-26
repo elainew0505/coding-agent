@@ -75,6 +75,19 @@ Checked on 2026-12-26 against every point in that repo's note, `notes/decisions/
 
 Known limitations, all shared with that repo: the output doesn't show whether the file ends with a newline; an invisible marker at the start of some Windows files (a BOM) shows up in line 1; and each call has its own limit, so many reads in one turn can still add up.
 
+## `write_file` compared with the CodeCrafters agent
+
+Checked on 2026-12-26. That repo has no note for its Write tool; the points come from its code, its Edit note (`004-edit-tool.md`) and its backlog.
+
+| Point | `write_file` | Why |
+|---|---|---|
+| Which tool for a small change? | The description points to `edit_file` | Rewriting a whole file to change one line is slower, and Claude can alter other lines by accident. Added after this comparison |
+| The folder doesn't exist | Created. That repo returns an error | The error only costs a second call; a mistyped folder shows up in the diff |
+| The file already exists | Replaced, and the description says so. Its permissions are kept, so a script stays executable | One tool both creates and replaces |
+| What Claude hears back | The number of lines written | A quick check that all the content arrived |
+| Text encoding and line endings | Always UTF-8, and written exactly as given. That repo uses the computer's default encoding | The same result on every machine |
+| Safe if interrupted halfway? | No, the same as that repo | Only the copy in the container can be left half-written, and the diff shows it. In the backlog |
+
 ## Review notes
 
 What the review before PR #11 found:

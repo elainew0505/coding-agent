@@ -154,6 +154,7 @@ Input: `{path, start_line?, end_line?}`. Returns the lines with their numbers, l
 
 Input: `{path, content}`. Writes the whole file, creating it and any missing folders, or replacing it. Returns the line count written.
 
+- **Choosing a tool:** the description says to use `edit_file` to change part of a file.
 - **Limit:** content is at most 1,000,000 bytes once encoded as UTF-8. Content that can't be encoded is an `is_error` result.
 - **Safety:** the bytes go in on `docker exec -i` stdin to `sh -c 'mkdir -p … && cat > "$1"'`, with the path as `$1`, so no part of the path or content is ever parsed as shell.
 

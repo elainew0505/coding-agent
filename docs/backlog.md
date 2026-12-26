@@ -15,7 +15,7 @@ What's done, what's next, and ideas for later. When something is picked up, it g
 **Comparing each tool with the CodeCrafters agent**, one at a time, and fixing what's worth fixing:
 
 - [x] `read_file`: warn that line numbers aren't part of the file
-- [ ] `write_file`
+- [x] `write_file`: point to `edit_file` for changing part of a file
 - [ ] `edit_file`
 - [ ] `run_command`
 
@@ -35,4 +35,10 @@ What's done, what's next, and ideas for later. When something is picked up, it g
 | Branch and commit on your repo, network access per command, auto-approve rules | Phase 3 |
 | MCP, session resume, a full-screen terminal interface | Phase 4 |
 | A bigger limit for `read_file` than 10,000 characters | Fewer calls on medium-sized files, but the context fills faster. The eval should pick the number ([0004](decisions/0004-file-tools.md)) |
+| Make the limit of 50 model calls an option, like `--max-turns` in the CodeCrafters agent | Long tasks may need more, and a cheap trial fewer |
+| Save long command output to a file in the container, so Claude can read the middle | Today the middle is lost, and Claude has to run the command again |
+| Refuse to edit or replace a file Claude hasn't read, or that changed since | Stops Claude overwriting something it never saw. Needs memory between tool calls. A smaller step: `write_file` says whether it created or replaced the file |
+| Let Claude undo its changes to one file | It has no git in the workspace, so it can't restore the original. You can only apply or discard the whole diff |
+| Finish a write completely or not at all | An interrupted write can leave a half-written file, but only in the copy |
+| Let `read_file` show images | For screenshots and diagrams; today they're refused as binary |
 | Suggest the closest match when `edit_file` finds none; check syntax after an edit | Left out of [0004](decisions/0004-file-tools.md) until the eval shows how often edits fail |
