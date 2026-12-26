@@ -1,6 +1,6 @@
 # 0004: Add read, write and edit tools next to run_command
 
-Status: proposed, 2026-11-03. Changes the "bash is the only tool" choice in `SPEC.md`'s introduction, modelled on mini-swe-agent; `run_command` itself is unchanged.
+Status: accepted, 2026-11-03. Changes the "bash is the only tool" choice in `SPEC.md`'s introduction, modelled on mini-swe-agent; `run_command` itself is unchanged.
 
 ## Context
 

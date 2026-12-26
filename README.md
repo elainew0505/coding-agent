@@ -1,6 +1,6 @@
 # coding-agent
 
-A minimal coding agent, modelled on [mini-swe-agent](https://github.com/SWE-agent/mini-swe-agent). You give it one task. Claude works on a **copy** of your repo inside a locked-down Docker container, using one tool: a bash command. When it's done you see the diff, and nothing touches your repo unless you choose to apply it.
+A minimal coding agent, modelled on [mini-swe-agent](https://github.com/SWE-agent/mini-swe-agent). You give it one task. Claude works on a **copy** of your repo inside a locked-down Docker container, using a bash command and three file tools (read, write, edit). When it's done you see the diff, and nothing touches your repo unless you choose to apply it.
 
 What it is and isn't is in [SPEC.md](SPEC.md); why it's built this way is in [docs/decisions/](docs/decisions/).
 
