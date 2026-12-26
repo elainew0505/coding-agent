@@ -1,6 +1,11 @@
 # 0004: Add read, write and edit tools next to run_command
 
-Status: accepted, 2026-11-03. Changes the "bash is the only tool" choice in `SPEC.md`'s introduction, modelled on mini-swe-agent; `run_command` itself is unchanged.
+- **Status:** accepted; implemented. Changes the "bash is the only tool" choice in `SPEC.md`'s introduction, modelled on mini-swe-agent; what `run_command` does is unchanged.
+- **Date:** 2026-11-03; finished 2026-12-26
+- **Commits:** `485b539` (PR [#11](https://github.com/elainew0505/coding-agent/pull/11), which holds the individual commits)
+- **Spec:** `SPEC.md` § File tools (T1–T6), § First message
+- **Code:** `src/coding_agent/file_tools.py` (the tools), `tools.py` (`TOOL_SETS`), `sandbox.py` (`read_bytes`, `write_bytes`), `prompts.py`
+- **Tests:** `tests/test_file_tools.py`, `tests/test_tools.py`; in a container, `tests/e2e/test_tools_e2e.py` and `tests/e2e/test_program_e2e.py`
 
 ## Context
 
@@ -23,6 +28,17 @@ Option 3, as specified in `SPEC.md` § File tools (T1–T6):
 - `edit_file` replaces an exact string that must appear once (or with `replace_all`), the most common shape in coding agents and robust to lines shifting.
 - The read and replace logic runs in host memory: the harness reads bytes with `docker exec … head -c`, and writes them back on `docker exec -i` stdin. Only `head`, `cat` and `sh` are needed in the container, so the tools work the same in the agent image and every SWE-bench image, and the logic is unit-testable without Docker.
 
+## Questions decided
+
+| Question | Decision | Why |
+|---|---|---|
+| What does `edit_file` return? | The edited lines with 3 lines of context each side | Claude can spot a wrong place or bad indentation without a second read, and it stays cheap |
+| What if `old_string` appears more than once? | An error with the line numbers of the first 10 matches | "More than one match" alone makes Claude guess which one it meant |
+| What if a file is too big, binary or not UTF-8? | An error that says what to do with `run_command` instead | The file tools never leave Claude stuck where bash would work |
+| Is the write limit in characters or bytes? | Bytes, after UTF-8 encoding | Bytes are what is actually written |
+| How does the loop find the right tool? | `tools.call(name, input)`, on a registry per tool set, bound to the sandbox once | No if-chain in the loop, and a tool outside the set is refused |
+| Where do the facts about `/workspace` and git go? | In the first message, not the system prompt | The eval can use the same prompts with its own first message |
+
 ## Consequences
 
 - The model gets three more tools to choose from, and the system prompt and `run_command` description now differ between tool sets. Each set is still fixed for a run, so prompt caching keeps hitting.
@@ -32,3 +48,22 @@ Option 3, as specified in `SPEC.md` § File tools (T1–T6):
 - Searching stays with `run_command` (`grep`, `find`): it already has the timeout, output cap and kill-on-stop, and dedicated search tools can be added later if the eval shows a need.
 - More code in `tools.py` to maintain: three input models, schemas and handlers.
 - Left out for now, to revisit after the first eval run: a closest-match suggestion when `edit_file` finds no match (it needs a similarity search), and post-edit syntax or lint checks (they need tools in every task image, and the container has no network). The CRLF hint and the line numbers of non-unique matches cover the common cases; the trajectories, which hold every tool result, will show how often an edit fails and whether more is needed.
+
+## Review notes
+
+What the review before PR #11 found:
+
+| Finding | Resolution |
+|---|---|
+| A command with a NUL byte, or one too long for the OS, crashed the run and lost its work. Already there before the file tools | `Sandbox.run()` raises `SandboxError`, which goes back to Claude as an error result |
+| `read_file` on a file named `-` read standard input and said the file was empty | The path is sent as `./-` |
+| The README, `SPEC.md` L1 and this note's status still described the agent before the file tools | Updated |
+
+While tidying the tests afterwards: ignoring `--bash-only` or `--model` failed no test. `tests/e2e/test_program_e2e.py` now covers both.
+
+## What the first real runs showed
+
+Two Haiku 5.5 runs on the toy repo, 2026-12-26. One run each is too few to conclude anything:
+
+- With all tools, Claude fixed the bug with `edit_file`, but read the code with `cat`, although the prompt says to use `read_file`. Check this in the eval's trajectories.
+- With `--bash-only`, only `run_command` was sent. The bug was already fixed by then, so this run made no edit.

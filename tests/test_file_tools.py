@@ -1,22 +1,21 @@
 """
 test_file_tools.py - the file tools (SPEC.md § File tools, T1-T6).
-Unit tests use a fake sandbox; the Docker test at the end uses a real container.
+Unit tests only: a fake sandbox, no Docker, no API.
 
 Run them like any test:
   uv run pytest tests/test_file_tools.py -v
 
 Or by hand:
-  uv run python tests/test_file_tools.py            # every test, verbose
-  uv run python tests/test_file_tools.py binary     # only tests whose name matches
-  uv run python tests/test_file_tools.py --list     # list the test names
+  uv run python tests/test_file_tools.py             # every test, verbose
+  uv run python tests/test_file_tools.py binary      # only tests whose name matches
+  uv run python tests/test_file_tools.py --list      # list the test names
 """
 
-import os
 import sys
 
 import pytest
 
-from coding_agent import tools
+from coding_agent import file_tools
 from coding_agent.config import (
     EDIT_CONTEXT_LINES,
     FILE_LINE_CHARS,
@@ -24,8 +23,7 @@ from coding_agent.config import (
     FILE_MAX_WRITE_BYTES,
     FILE_OUTPUT_CHARS,
 )
-from coding_agent.sandbox import Sandbox, SandboxError
-from coding_agent.tools import (
+from coding_agent.file_tools import (
     EDIT_FILE_SCHEMA,
     EDIT_FILE_TOOL,
     READ_FILE_SCHEMA,
@@ -39,6 +37,7 @@ from coding_agent.tools import (
     read_file,
     write_file,
 )
+from coding_agent.sandbox import SandboxError
 
 from fakes import FakeSandbox  # tests/fakes.py
 
@@ -141,7 +140,7 @@ def test_output_stops_at_the_cap_and_continuing_covers_every_line_once():
 
 
 def test_a_file_longer_than_the_read_cap_says_so_and_points_to_run_command(monkeypatch):
-    monkeypatch.setattr(tools, "FILE_MAX_BYTES", 20)
+    monkeypatch.setattr(file_tools, "FILE_MAX_BYTES", 20)
     # 20 bytes hold "line 1\nline 2\nline 3": line 3 has no newline yet, so it is cut in half.
     out, _ = read({"big": lines_file(5)}, {"path": "big"})
     assert out.content.startswith("     1\tline 1\n     2\tline 2\n[lines 1-2;")
@@ -151,7 +150,7 @@ def test_a_file_longer_than_the_read_cap_says_so_and_points_to_run_command(monke
 
 
 def test_a_start_line_past_the_read_cap_is_not_reported_as_past_the_end(monkeypatch):
-    monkeypatch.setattr(tools, "FILE_MAX_BYTES", 20)
+    monkeypatch.setattr(file_tools, "FILE_MAX_BYTES", 20)
     out, _ = read({"big": lines_file(5000)}, {"path": "big", "start_line": 50})
     assert out.is_error
     assert "past the 20 bytes that can be read" in out.content
@@ -160,14 +159,14 @@ def test_a_start_line_past_the_read_cap_is_not_reported_as_past_the_end(monkeypa
 
 
 def test_a_single_line_longer_than_the_read_cap_is_shown_not_dropped(monkeypatch):
-    monkeypatch.setattr(tools, "FILE_MAX_BYTES", 50)
+    monkeypatch.setattr(file_tools, "FILE_MAX_BYTES", 50)
     out, _ = read({"one": b"a" * 200}, {"path": "one"})
     assert not out.is_error
     assert out.content.startswith("     1\t" + "a" * 50)
 
 
 def test_the_path_in_the_sed_hint_is_shell_quoted(monkeypatch):
-    monkeypatch.setattr(tools, "FILE_MAX_BYTES", 20)
+    monkeypatch.setattr(file_tools, "FILE_MAX_BYTES", 20)
     out, _ = read({"my file; x": lines_file(5)}, {"path": "my file; x"})
     assert "sed -n '3,102p' 'my file; x'" in out.content
 
@@ -548,7 +547,7 @@ def test_a_file_that_is_not_utf8_points_to_run_command():
 
 
 def test_a_file_over_the_read_cap_points_to_run_command(monkeypatch):
-    monkeypatch.setattr(tools, "FILE_MAX_BYTES", 20)
+    monkeypatch.setattr(file_tools, "FILE_MAX_BYTES", 20)
     out, sb = edit({"big": b"a" * 21}, {"path": "big", "old_string": "a", "new_string": "b"})
     assert out.is_error
     assert "20 bytes" in out.content and "run_command" in out.content
@@ -556,14 +555,14 @@ def test_a_file_over_the_read_cap_points_to_run_command(monkeypatch):
 
 
 def test_a_file_of_exactly_the_read_cap_can_be_edited(monkeypatch):
-    monkeypatch.setattr(tools, "FILE_MAX_BYTES", 20)
+    monkeypatch.setattr(file_tools, "FILE_MAX_BYTES", 20)
     out, sb = edit({"f": b"a" * 19 + b"b"}, {"path": "f", "old_string": "b", "new_string": "c"})
     assert not out.is_error
     assert sb.writes == [("f", b"a" * 19 + b"c")]
 
 
 def test_a_result_over_the_write_cap_points_to_run_command_and_writes_nothing(monkeypatch):
-    monkeypatch.setattr(tools, "FILE_MAX_WRITE_BYTES", 30)
+    monkeypatch.setattr(file_tools, "FILE_MAX_WRITE_BYTES", 30)
     out, sb = edit({"a": b"aaaa\n"}, {"path": "a", "old_string": "aaaa", "new_string": "b" * 40})
     assert out.is_error
     assert "30 bytes" in out.content and "run_command" in out.content
@@ -647,102 +646,6 @@ def test_edit_file_tool_definition_shape():
     description = EDIT_FILE_TOOL.get("description", "")
     assert description.strip()
     assert "/workspace" not in description  # mode-neutral: the folder is in the first message
-
-
-# --- real container ------------------------------------------------------------
-
-
-@pytest.fixture
-def container(image):
-    with Sandbox(image) as sandbox:
-        yield sandbox
-
-
-def test_a_50_mb_file_is_read_up_to_the_cap_and_says_it_was_cut(container, monkeypatch):
-    # 5,000,000 lines of exactly 10 bytes: the cap falls after line 100,000.
-    container.run("yes 123456789 | head -c 50000000 > big.txt")
-    assert container.run("wc -c < big.txt").output.strip() == "50000000"
-
-    received = []
-    real = container.read_bytes
-
-    def spy(*args, **kwargs):
-        result = real(*args, **kwargs)
-        received.append(len(result[0]))
-        return result
-
-    monkeypatch.setattr(container, "read_bytes", spy)
-
-    out = read_file({"path": "big.txt", "start_line": 99_999}, container)
-    assert received == [FILE_MAX_BYTES]  # the host held the cap, not 50 MB
-    assert out.content.startswith(" 99999\t123456789\n100000\t123456789\n[lines 99999-100000;")
-    assert "only the first 1,000,000 bytes" in out.content
-    assert "sed -n '100001,100100p' big.txt" in out.content
-
-    past = read_file({"path": "big.txt", "start_line": 100_001}, container)
-    assert past.is_error
-    assert "past the 1,000,000 bytes that can be read" in past.content
-
-
-def test_shell_text_through_write_file_is_written_exactly_and_nothing_runs(container, tmp_path):
-    path = 'x"; touch pwned_q; echo "y'  # a shell would run this
-    content = '"; touch /tmp/pwned_c; $(touch /tmp/pwned_c) `touch /tmp/pwned_c`\n'
-    out = write_file({"path": path, "content": content}, container)
-    assert out.content == f"Wrote 1 line to {path}"
-    back = read_file({"path": path}, container)
-    assert back.content.split("\t", 1)[1].startswith(content)
-    assert container.run("ls -A /tmp /workspace | grep -x 'pwned_.*'").exit_code == 1
-    assert not any(e.name.startswith("pwned") for e in os.scandir("/tmp"))
-
-
-def test_a_file_written_by_relative_path_is_found_by_run_command(container):
-    write_file({"path": "pkg/mod.py", "content": "x = 1\n"}, container)
-    assert container.run("cat pkg/mod.py").output == "x = 1\n"
-
-
-def test_writing_over_a_folder_is_an_error_not_a_crash(container):
-    write_file({"path": "pkg/mod.py", "content": "x"}, container)
-    out = write_file({"path": "pkg", "content": "x"}, container)
-    assert out.is_error
-    assert "Is a directory" in out.content
-
-
-def test_editing_a_real_file_whose_name_and_content_hold_shell_text(container):
-    path = 'x"; touch pwned_q; echo "y'
-    original = 'name = "$(touch /tmp/pwned_c)"\ntick = `touch /tmp/pwned_c`\n'
-    container.write_bytes(path, original.encode())
-    out = edit_file(
-        {
-            "path": path,
-            "old_string": "$(touch /tmp/pwned_c)",
-            "new_string": "'; touch /tmp/pwned_c; '",
-        },
-        container,
-    )
-    assert not out.is_error
-    data, _ = container.read_bytes(path, 1000)
-    assert data.decode() == original.replace("$(touch /tmp/pwned_c)", "'; touch /tmp/pwned_c; '")
-    assert container.run("ls -A /tmp /workspace | grep -x 'pwned_.*'").exit_code == 1
-    assert not any(e.name.startswith("pwned") for e in os.scandir("/tmp"))
-
-
-def test_editing_keeps_the_files_executable_bit(container):
-    container.write_bytes("run.sh", b"#!/bin/sh\necho one\n")
-    container.run("chmod +x run.sh")
-    assert not edit_file(
-        {"path": "run.sh", "old_string": "one", "new_string": "two"}, container
-    ).is_error
-    assert container.run("test -x run.sh && ./run.sh").output == "two\n"
-
-
-def test_a_crlf_file_in_a_real_container_needs_crlf_in_old_string(container):
-    container.write_bytes("w.txt", b"a\r\nb\r\n")
-    plain = edit_file({"path": "w.txt", "old_string": "a\nb", "new_string": "x"}, container)
-    assert plain.is_error and "CRLF" in plain.content
-    assert container.read_bytes("w.txt", 100)[0] == b"a\r\nb\r\n"  # unchanged
-    crlf = edit_file({"path": "w.txt", "old_string": "a\r\nb", "new_string": "x\r\ny"}, container)
-    assert not crlf.is_error
-    assert container.read_bytes("w.txt", 100)[0] == b"x\r\ny\r\n"
 
 
 # --- run by hand -----------------------------------------------------------------

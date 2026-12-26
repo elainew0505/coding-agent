@@ -2,7 +2,7 @@
 
 A minimal coding agent, modelled on [mini-swe-agent](https://github.com/SWE-agent/mini-swe-agent). You give it one task. Claude works on a **copy** of your repo inside a locked-down Docker container, using a bash command and three file tools (read, write, edit). When it's done you see the diff, and nothing touches your repo unless you choose to apply it.
 
-What it is and isn't is in [SPEC.md](SPEC.md); why it's built this way is in [docs/decisions/](docs/decisions/).
+How it works in detail, why it's built this way and what comes next are in [docs/](docs/README.md).
 
 ## Install
 
@@ -73,16 +73,17 @@ The container is the safety boundary; there are no per-command approval prompts 
 
 ```bash
 uv run pytest                   # unit + Docker tests; no network, no cost
+uv run pytest --ignore tests/e2e  # unit tests only: about a second, no Docker
 uv run ruff check . && uv run ruff format .
 uv run pyright
 ```
 
-Docker tests are skipped (with the reason) if Docker isn't running or the image isn't built. Every test file can also be run by hand, e.g. `uv run python tests/test_sandbox.py network ctrl` (only tests whose names match) or `--list`.
+Docker tests are in `tests/e2e/`. They are skipped (with the reason) if Docker isn't running or the image isn't built. Every test file can also be run by hand, e.g. `uv run python tests/e2e/test_sandbox_e2e.py network ctrl` (only tests whose names match) or `--list`.
 
 **Live tests call the real API and cost money** (a few cents on Haiku). Only run them yourself, never through an AI agent:
 
 ```bash
-uv run pytest --live tests/test_live.py -v
+uv run pytest --live tests/e2e/test_live.py -v
 ```
 
 They clone `~/code/toy-repo` (or `$TOY_REPO`) into a temp folder, so the toy repo itself is never changed. The first live run records one real reply to `tests/fixtures/reply.json`; commit it, and a normal `uv run pytest` then checks that our fake replies still match the real SDK's shape.

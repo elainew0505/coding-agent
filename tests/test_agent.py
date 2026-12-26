@@ -12,10 +12,12 @@ Or by hand:
 """
 
 import sys
+from pathlib import Path
 
 import anthropic
 import httpx2
 import pytest
+from anthropic.types.beta import BetaMessage
 
 from coding_agent.agent import Run, run_task
 from coding_agent.config import CONTEXT_THRESHOLD, MAX_CALLS
@@ -25,6 +27,8 @@ from coding_agent.sandbox import CommandResult
 from coding_agent.tools import TOOL_BASH_ONLY, definitions
 
 from fakes import FakeClient, FakeModel, FakeSandbox, reply
+
+FIXTURE = Path(__file__).parent / "fixtures" / "reply.json"  # recorded by e2e/test_live.py
 
 
 def quiet(*_):
@@ -269,6 +273,21 @@ def test_only_known_models_get_the_fallback():
 def test_query_returns_the_final_message():
     message = reply(text="Done.")
     assert Model(client=FakeClient(message)).query([]) is message
+
+
+# --- the recorded reply (not live: runs every time once recorded) ------------
+
+
+def test_recorded_reply_still_loads():
+    """Our fake replies are BetaMessages; this checks a real one still parses
+    the same way with the installed SDK."""
+    if not FIXTURE.exists():
+        pytest.skip("no recorded reply yet: run `uv run pytest --live` once, then commit it")
+    text = FIXTURE.read_text()
+    assert "sk-ant-" not in text
+    message = BetaMessage.model_validate_json(text)
+    assert message.role == "assistant"
+    assert message.content
 
 
 # --- run by hand -------------------------------------------------------------

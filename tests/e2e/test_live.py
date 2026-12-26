@@ -9,12 +9,12 @@ test clones ~/code/toy-repo (or $TOY_REPO) into a temp folder first, so the
 real toy repo is never changed. They use the default model (config.MODEL,
 Claude Haiku 5.5) with the call cap lowered to 20.
 
-  uv run pytest --live tests/test_live.py -v
-  uv run python tests/test_live.py --live            # same, by hand
-  uv run python tests/test_live.py --live fixes      # only tests whose name matches
+  uv run pytest --live tests/e2e/test_live.py -v
+  uv run python tests/e2e/test_live.py --live            # same, by hand
+  uv run python tests/e2e/test_live.py --live fixes      # only tests whose name matches
 
 The first live run also records one real reply to tests/fixtures/, which
-test_recorded_reply_still_loads (not a live test) then checks on every run.
+test_recorded_reply_still_loads (in tests/test_agent.py) then checks on every run.
 Commit that file.
 """
 
@@ -24,12 +24,11 @@ import sys
 from pathlib import Path
 
 import pytest
-from anthropic.types.beta import BetaMessage
 
 from coding_agent.__main__ import main
 from coding_agent.model import Model
 
-FIXTURE = Path(__file__).parent / "fixtures" / "reply.json"
+FIXTURE = Path(__file__).parents[1] / "fixtures" / "reply.json"
 
 
 class RecordingModel(Model):
@@ -128,21 +127,6 @@ def test_recovers_from_a_wrong_fix(live, toy_repo, monkeypatch):
     assert data["outcome"] == "applied"
     assert toy_tests_pass(toy_repo)
     assert "end + 2" not in ranges.read_text()
-
-
-# --- the recorded reply (not live: runs every time once recorded) ------------
-
-
-def test_recorded_reply_still_loads():
-    """Our fake replies are BetaMessages; this checks a real one still parses
-    the same way with the installed SDK."""
-    if not FIXTURE.exists():
-        pytest.skip("no recorded reply yet: run `uv run pytest --live` once, then commit it")
-    text = FIXTURE.read_text()
-    assert "sk-ant-" not in text
-    message = BetaMessage.model_validate_json(text)
-    assert message.role == "assistant"
-    assert message.content
 
 
 # --- run by hand -------------------------------------------------------------

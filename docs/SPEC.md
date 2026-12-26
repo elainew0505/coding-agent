@@ -1,8 +1,13 @@
-# MVP detailed requirement
+# What coding-agent does
 
-The MVP (Phase 0) is a command-line tool: `coding-agent "<task>"` runs one task, with Claude working through a `run_command` tool and three file tools (§ File tools) inside a throwaway Docker container that holds a copy of your repo. Nothing touches your real repo until you review the final `git diff` and choose to apply it. It is done when it fixes a planted bug in a toy repo and the diff applies cleanly.
+`coding-agent "<task>"` runs one task. Claude works on a copy of your repo inside a throwaway Docker container, using `run_command` and three file tools. Nothing touches your real repo until you review the final diff and choose to apply it.
 
-The design follows [mini-swe-agent](https://github.com/SWE-agent/mini-swe-agent): one task per run, every command runs in a fresh shell, and the history is a plain linear list of messages saved at the end as a trajectory. One difference: Claude calls `run_command` through native tool calling instead of writing a bash block that the harness parses out of its text. That makes malformed output impossible and a task ends when Claude stops calling tools, so no completion marker is needed. We don't use the Anthropic-defined `bash` tool because its contract is a persistent shell session. Unlike mini-swe-agent, reading and editing files also have their own tools, so the model doesn't have to get `sed` and heredoc quoting right for every edit ([0004](docs/decisions/0004-file-tools.md)); `--bash-only` turns them off, so the eval can compare the two.
+This file describes what the agent does today. The rules have IDs (S1, L1, T1...) that the code and tests refer to. What comes next is in [backlog.md](backlog.md), and the reasons behind the design are in [decisions/](decisions/).
+
+The design follows [mini-swe-agent](https://github.com/SWE-agent/mini-swe-agent): one task per run, a fresh shell for every command, and a plain list of messages saved at the end as a trajectory. Two things differ:
+
+- **Native tool calling.** Claude calls tools through the API instead of writing a bash block that the harness parses out of its text. Malformed output is impossible, and a task ends when Claude stops calling tools, so no completion marker is needed. We don't use the Anthropic-defined `bash` tool, because its contract is a persistent shell session.
+- **File tools.** Reading and editing files have their own tools, so Claude doesn't have to get `sed` and heredoc quoting right for every edit ([0004](decisions/0004-file-tools.md)). `--bash-only` turns them off, so the eval can compare the two.
 
 ## Scope
 
@@ -13,14 +18,9 @@ The design follows [mini-swe-agent](https://github.com/SWE-agent/mini-swe-agent)
 - `run_command` plus three file tools (`read_file`, `write_file`, `edit_file`), all executed inside a Docker container with no network
 - Your repo copied into the container at the start; changes leave only as a diff you review
 - Ctrl+C to stop the task at any time
-- Nothing in the workspace configures the agent: no config, instruction or hook file in your repo is read by the harness. A repo you point the agent at must not be able to change its limits or behaviour (see [0001](docs/decisions/0001-sandbox-instead-of-approvals.md))
+- Nothing in the workspace configures the agent: no config, instruction or hook file in your repo is read by the harness. A repo you point the agent at must not be able to change its limits or behaviour (see [0001](decisions/0001-sandbox-instead-of-approvals.md))
 
-**Out of scope (later phases)**
-
-- Benchmark suite (Phase 1, see [SPEC-Phase1.md](SPEC-Phase1.md))
-- Follow-up tasks in one session (a REPL), todo lists, project instruction files, history summaries (Phase 2)
-- Git branch and commit on your repo, network access per command, auto-approve rules (Phase 3). Until there's network, the agent image only has the toy repo's dependencies (S1)
-- MCP, sub-agents, session resume, TUI (Phase 4)
+What isn't built yet, and the order it comes in, is in the [backlog](backlog.md). Until the container can have network access, the agent image only has the toy repo's dependencies (S1).
 
 ## How a run works
 
@@ -39,23 +39,50 @@ The container is the safety boundary: nothing inside it can reach your files, yo
 
 | ID | Requirement |
 | --- | --- |
-| S1 | Agent image built from a small `Dockerfile`: `python:3.12-slim` pinned by digest (`FROM python:3.12-slim@sha256:<digest>`, so the base can't change under you) plus `git` (not in the base image), `WORKDIR /workspace` (copy-in needs the folder to exist) and the toy repo's test dependencies (no network at run time, so dependencies are baked in). This means the MVP can only run tests for the toy repo; on any other repo, test commands will fail on missing packages |
+| S1 | The agent image is built from a small `Dockerfile`; what goes in it is below |
 | S2 | Start with `docker run -d --name agent-<id> --label coding-agent=1 --network none --memory 2g --cpus 2 --pids-limit 256 --cap-drop ALL --security-opt no-new-privileges <image> sleep infinity` |
 | S3 | No volume mounts, no Docker socket, no `-e` secrets; the API key stays in the host Python process |
-| S4 | Copy in with a tar stream. List files with `git ls-files -z --cached --others --exclude-standard`, drop paths that no longer exist on disk and paths matching S9, then `COPYFILE_DISABLE=1 tar -c --no-xattrs --null --no-recursion -T - \| docker exec -i agent-<id> tar -x --no-same-owner -C /workspace`. `COPYFILE_DISABLE=1` and `--no-xattrs` stop macOS tar adding `._*` files and Apple attributes. `--no-same-owner` is required: without it, tar as root tries to keep your uid, `--cap-drop ALL` forbids that, and tar exits 2 |
-| S5 | Baseline inside the container: `git init`, `git add -A --force` (everything in `/workspace` was chosen by S4, including files the repo tracks despite `.gitignore`, so their later edits are diffed too), `git -c user.name=agent -c user.email=agent@local commit -m baseline`; store the commit SHA. Every harness git command runs as `git --git-dir=/harness.git --work-tree=/workspace …`, so there is no `.git` in the workspace for the model to delete, commit to or rewrite |
+| S4 | Copy the repo in as a tar stream; the exact commands are below |
+| S5 | Take the baseline in a git repo at `/harness.git`, outside the workspace; the exact commands are below |
 | S6 | Remove the container with `docker rm -f agent-<id>` in a `try/finally` and an `atexit` hook |
 | S7 | On startup, remove leftover containers only if they carry the `coding-agent=1` label, never by name pattern or `docker ps` alone |
 | S8 | Fail fast with a clear message, before starting a container, if Docker isn't running, the image is missing, the current folder isn't a git repo, or neither `ANTHROPIC_API_KEY` nor `ANTHROPIC_AUTH_TOKEN` is set |
 | S9 | Never copy: anything under `.agent/`, or a file whose name matches `.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa*`, `id_ecdsa*` or `id_ed25519*` (case-insensitive: macOS treats `Server.PEM` and `server.pem` as the same file), even if git tracks it. The list lives in `config.py`. Anything copied in can be read by the model and so sent to the API and written to the trajectory |
 
-The agent runs as root inside the container. That is fine here: with no mounts, root inside cannot create root-owned files or stray `.git` folders on your machine. `--cap-drop ALL` and `no-new-privileges` still take away root's extra kernel permissions, which nothing the agent does needs, so a container escape is harder if one exists.
+**S1, the image:**
+
+- `python:3.12-slim`, pinned by digest (`FROM python:3.12-slim@sha256:<digest>`) so the base can't change under you
+- `git`, which isn't in the base image
+- `WORKDIR /workspace`, because copy-in needs the folder to exist
+- The toy repo's test dependencies, because there is no network at run time. So the agent can only run the toy repo's tests; on any other repo, test commands will fail on missing packages
+
+**S4, copy in:**
+
+1. List the files with `git ls-files -z --cached --others --exclude-standard`.
+2. Drop paths that no longer exist on disk, and paths matching S9.
+3. Stream the rest in:
+
+```bash
+COPYFILE_DISABLE=1 tar -c --no-xattrs --null --no-recursion -T - \
+  | docker exec -i agent-<id> tar -x --no-same-owner -C /workspace
+```
+
+- `COPYFILE_DISABLE=1` and `--no-xattrs` stop macOS tar adding `._*` files and Apple attributes.
+- `--no-same-owner` is required. Without it, tar as root tries to keep your uid, `--cap-drop ALL` forbids that, and tar exits 2.
+
+**S5, the baseline:**
+
+- `git init`, then `git add -A --force`. Everything in `/workspace` was chosen by S4, including files the repo tracks despite `.gitignore`, so their later edits are diffed too.
+- `git -c user.name=agent -c user.email=agent@local commit -m baseline`; the commit SHA is stored.
+- Every harness git command runs as `git --git-dir=/harness.git --work-tree=/workspace …`, so there is no `.git` in the workspace for the model to delete, commit to or rewrite.
+
+**Root in the container.** The agent runs as root inside the container. That is fine here: with no mounts, root inside cannot create root-owned files or stray `.git` folders on your machine. `--cap-drop ALL` and `no-new-privileges` still take away root's extra kernel permissions, which nothing the agent does needs, so a container escape is harder if one exists.
 
 ## Agent loop
 
 | ID | Requirement |
 | --- | --- |
-| L1 | All model calls go through one thin wrapper, `Model.query(messages)` in `model.py`; the loop never touches the SDK. `Model(name)` works with any current model: the default is `claude-haiku-5-5` (the cheapest), and `--model claude-opus-5-5` picks the strongest for one run. Each call sends the system prompt, full message history and the run's tool set (§ File tools) as a streaming request (`client.beta.messages.stream(...)` + `get_final_message()`, which avoids timeouts on long replies), with `output_config.effort` set explicitly (default `medium`), top-level `cache_control: {type: "ephemeral"}` so the growing history is cached, and, only for models that have one (Opus 5.5, Opus 5, Fable 5.1, Sonnet 5.5; not Haiku 5.5), `fallbacks: "default"` (beta `server-side-fallback-2026-07-01`) so a safety-classifier refusal is retried on Anthropic's recommended fallback model. Without a fallback, a refusal stops the task (L3). `eager_input_streaming` is off, which keeps the server's input validation |
+| L1 | All model calls go through one thin wrapper, `Model.query(messages)` in `model.py`; the loop never touches the SDK. What a request holds is below |
 | L2 | Append the full response content as the assistant message, then act on `stop_reason`. `tool_use`: run each tool call in order and send all the results, in the same order, in a single user message |
 | L3 | `end_turn`: the task is done; print the final text and go to review. Any other `stop_reason` (e.g. `max_tokens`, `refusal`) ends the task with a message naming it, then goes to review, even if the reply contains a tool call, since it may be cut off |
 | L4 | Stop after 50 model calls, tell the user the cap was hit, and still go to review |
@@ -65,7 +92,16 @@ The agent runs as root inside the container. That is fine here: with no mounts, 
 | L8 | Ctrl+C stops the task: kill any running command (see below) and go to review. A reply that was still streaming is dropped |
 | L9 | Model name, effort, max tokens, call cap, context threshold and timeouts live in `config.py` |
 
-## The run\_command tool
+**L1, what each request holds:**
+
+- **Model:** `claude-haiku-5-5` (the cheapest) by default. `--model claude-opus-5-5` picks the strongest for one run, and any current model works.
+- **Content:** the system prompt, the full message history and the run's tool set (§ File tools).
+- **Streaming:** `client.beta.messages.stream(...)` + `get_final_message()`, which avoids timeouts on long replies. `eager_input_streaming` is off, which keeps the server's input validation.
+- **Effort:** `output_config.effort` is set explicitly (default `medium`).
+- **Caching:** top-level `cache_control: {type: "ephemeral"}`, so the growing history is cached.
+- **Fallback:** `fallbacks: "default"` (beta `server-side-fallback-2026-07-01`), so a safety-classifier refusal is retried on Anthropic's recommended fallback model. It is sent only for models that have one (Opus 5.5, Opus 5, Fable 5.1, Sonnet 5.5; not Haiku 5.5). Without a fallback, a refusal stops the task (L3).
+
+## The run_command tool
 
 | Field | Spec |
 | --- | --- |
@@ -89,16 +125,62 @@ Known limitation: PID 1 is `sleep`, which never reaps orphaned processes, so kil
 
 ## File tools
 
-Three tools for reading and editing files, next to `run_command` ([0004](docs/decisions/0004-file-tools.md)). Each one runs inside the container through `docker exec` with an argument list, like `run_command`; the file's bytes pass through the host process's memory, but nothing is written to or read from your disk. Each has a pydantic input model and a hand-written `input_schema`, checked against each other by a unit test.
+Three tools for reading and editing files, next to `run_command` ([0004](decisions/0004-file-tools.md)). Each one runs inside the container through `docker exec` with an argument list, like `run_command`; the file's bytes pass through the host process's memory, but nothing is written to or read from your disk. Each has a pydantic input model and a hand-written `input_schema`, checked against each other by a unit test.
 
-| ID | Requirement |
+### T1: Tool sets
+
+- By default every request sends all four tools, and the system prompt and `run_command` description name the file tools.
+- `--bash-only` sends `run_command` alone, with a system prompt and description that name no file tools, so the eval can compare the two.
+- The set is fixed for the whole run (byte-identical `tools` and `system`) and recorded in the trajectory.
+
+### T2: Paths
+
+- A path is relative to the working folder (`/workspace`) or absolute inside the container.
+- It is passed unchanged as its own argument (after `--` or as `"$1"`), never inside a shell string. One exception: a read of `-` is sent as `./-`, because `head` takes `-` to mean standard input.
+- The container resolves it. File-tool commands run with the same `docker exec -w` as `run_command`, so the host never joins paths and the working folder is set in one place.
+- The container is the boundary, so paths outside the working folder are allowed there, as they are for `run_command`.
+
+### T3: `read_file`
+
+Input: `{path, start_line?, end_line?}`. Returns the lines with their numbers, like `cat -n`.
+
+- **Limits:** it reads at most 1,000,000 bytes (`head -c` in the container). Output stops at 10,000 characters, and each line at 2,000.
+- **Footer:** gives the lines shown, the total, and the `start_line` to continue from.
+- **A longer file:** the footer (or the error for a `start_line` past the cut) says only the first 1,000,000 bytes can be read, and to use `run_command` for later lines, e.g. `sed -n '50000,50100p' <path>`.
+- **A binary file** (a NUL byte in its first 8,000 bytes) is an error.
+
+### T4: `write_file`
+
+Input: `{path, content}`. Writes the whole file, creating it and any missing folders, or replacing it. Returns the line count written.
+
+- **Limit:** content is at most 1,000,000 bytes once encoded as UTF-8. Content that can't be encoded is an `is_error` result.
+- **Safety:** the bytes go in on `docker exec -i` stdin to `sh -c 'mkdir -p … && cat > "$1"'`, with the path as `$1`, so no part of the path or content is ever parsed as shell.
+
+### T5: `edit_file`
+
+Input: `{path, old_string, new_string, replace_all?}`. Replaces `old_string`, which must appear exactly once, or at least once with `replace_all`.
+
+Matching is exact, and line endings are never converted. The replace happens in host memory, and the file is written back as in T4.
+
+**On success** it returns:
+
+- The edited lines with 3 lines of context above and below, numbered like `read_file` and stopping at 10,000 characters. The model sees where the edit landed without a second read.
+- With `replace_all`: how many places changed, windows around them until the cap, and the line numbers of the rest.
+
+**These are `is_error` results** that say what to do next, and leave the file unchanged:
+
+| Problem | What the error adds |
 | --- | --- |
-| T1 | **Tool sets.** By default every request sends all four tools, and the system prompt and `run_command` description name the file tools. `--bash-only` sends `run_command` alone, with a system prompt and description that name no file tools, so the eval can compare the two. The set is fixed for the whole run (byte-identical `tools` and `system`) and recorded in the trajectory |
-| T2 | **Paths.** Any path the model gives is relative to the working folder (`/workspace`) or absolute inside the container. It is passed unchanged as its own argument (after `--` or as `"$1"`), never inside a shell string (one exception: a read of `-` is sent as `./-`, because `head` takes `-` to mean standard input), and the container resolves it: file-tool commands run with the same `docker exec -w` as `run_command`, so the host never joins paths and the working folder is set in one place. The container is the boundary, so paths outside the working folder are allowed there, as they are for `run_command` |
-| T3 | **`read_file`** `{path, start_line?, end_line?}`: returns the lines with their numbers (`cat -n` style). It reads at most 1,000,000 bytes (`head -c` in the container). Output stops at 10,000 characters and each line at 2,000, and a footer gives the lines shown, the total, and the `start_line` to continue from. When the file is longer than 1,000,000 bytes, the footer (or the error for a `start_line` past the cut) says only the first 1,000,000 bytes can be read and to use `run_command`, e.g. `sed -n '50000,50100p' <path>`, for later lines. A file with a NUL byte in its first 8,000 bytes is reported as binary, as an error |
-| T4 | **`write_file`** `{path, content}`: writes the whole file, creating it and any missing folders, or replacing it. Content is at most 1,000,000 bytes once encoded as UTF-8, and content that can't be encoded is an `is_error` result. The bytes go in on `docker exec -i` stdin to `sh -c 'mkdir -p … && cat > "$1"'`, with the path as `$1`, so no part of the path or content is ever parsed as shell. Returns the line count written |
-| T5 | **`edit_file`** `{path, old_string, new_string, replace_all?}`: `old_string` must appear exactly once (or at least once with `replace_all`). Zero matches, more than one without `replace_all`, `old_string` equal to `new_string`, a file that isn't valid UTF-8, a file over 1,000,000 bytes, or a result over 1,000,000 bytes are `is_error` results that say what to do next. A match that isn't unique lists the line numbers of the first 10 matches (then "and N more") and says to add surrounding lines to `old_string` or use `replace_all`. When nothing matches and the file contains `\r\n`, the error says the file uses CRLF line endings: put `\r\n` in `old_string` and `new_string`, or use `write_file`. Matching stays exact; line endings are never converted. The replace happens in host memory and the file is written back as in T4. Returns the edited lines with 3 lines of context above and below, numbered like `read_file` and stopping at 10,000 characters; the model sees where the edit landed without a second read. With `replace_all` it says how many places changed, shows windows until the cap, and lists the line numbers of the rest |
-| T6 | Every failure around a file tool (bad input, a missing file, Docker failing) is an `is_error` result with a short message, never a crash (L7). When a limit of a file tool is what stops the model (a file too big or binary to read or edit, content over the write cap, a file that isn't UTF-8), the message says what to do with `run_command` instead, e.g. `sed -n '50,99p' <path>`; the file tools never leave the model stuck where bash would work. Each call prints one line, e.g. `read_file src/app.py:10-40` or `edit_file src/app.py`, through `visible()`; a newline in the path shows as `\n` |
+| No match | If the file contains `\r\n`: it uses CRLF line endings, so put `\r\n` in `old_string` and `new_string`, or use `write_file` |
+| More than one match without `replace_all` | The line numbers of the first 10 matches (then "and N more"), and to add surrounding lines or use `replace_all` |
+| `old_string` equal to `new_string` | The edit would change nothing |
+| A file that isn't valid UTF-8, or a file or result over 1,000,000 bytes | What to do with `run_command` instead (T6) |
+
+### T6: Errors and output
+
+- Every failure around a file tool (bad input, a missing file, Docker failing) is an `is_error` result with a short message, never a crash (L7).
+- When a file tool's limit is what stops the model (a file too big or binary, content over the write cap, a file that isn't UTF-8), the message says what to do with `run_command` instead, e.g. `sed -n '50,99p' <path>`. The file tools never leave the model stuck where bash would work.
+- Each call prints one line, e.g. `read_file src/app.py:10-40` or `edit_file src/app.py`, through `visible()`. A newline in the path shows as `\n`.
 
 The `run_command` description (with all tools) says to use the file tools for reading and editing, and `run_command` for everything else: searching (`grep`, `find`), tests, scripts, git, package tools.
 
@@ -113,7 +195,7 @@ The `run_command` description (with all tools) says to use the file tools for re
 | D5 | Apply: run `git apply --check` on the host, then `git apply`. If the check fails, write the patch to `.agent/patches/<timestamp>.patch` and say why, so the work isn't lost |
 | D6 | A stopped, capped or failed task still goes to review, so partial work is never lost silently |
 
-Known limitations, accepted for the MVP (none can change your repo without the review):
+Known limitations, accepted for now (none can change your repo without the review):
 
 - **Global ignore rules.** Copy-in (S4) also honours your global gitignore (`core.excludesFile`) and `.git/info/exclude`, but the container's harness git only sees the repo's `.gitignore`. Files the model creates that only your global rules ignore (e.g. a `.venv/`) show up in the diff; discard or ignore them in the repo's `.gitignore`.
 - **`/harness.git` is writable by the model.** It runs as root in the container, so it could delete the harness repo through `run_command` or the file tools, which don't guard it; the diff then fails and the run ends without a review. Your repo is unchanged; the run's work is lost.
@@ -161,17 +243,20 @@ src/coding_agent/
   agent.py        # agent loop, review prompt, trajectory
   model.py        # Model.query: the one place that calls the Anthropic API
   sandbox.py      # start, copy_in, exec, diff, cleanup
-  tools.py        # run_command and the file tools: input models, input_schema constants, handlers, tool sets
-  prompts.py      # system prompt, tool description
+  tools.py        # run_command, and the tool sets
+  file_tools.py   # read_file, write_file, edit_file: input models, input_schema constants, handlers
+  tool_result.py  # what every tool returns
+  prompts.py      # system prompts, first message, tool descriptions
   config.py       # model, limits, timeouts, image name, copy-in deny list
-tests/
+tests/            # unit tests, one file per module; fakes.py holds the shared stand-ins
+  e2e/            # tests that start a real container, by area: sandbox, tools, cli, program, live
 ```
 
 The API key comes from the `ANTHROPIC_API_KEY` environment variable on the host. Add `.agent/` to your repo's `.gitignore`.
 
 ## Testing
 
-Modelled on mini-swe-agent's test suite. Three levels, all under `tests/`:
+Modelled on mini-swe-agent's test suite. Three levels: unit tests in `tests/`, and the Docker and live tests, which start a container, in `tests/e2e/`:
 
 | Level | Runs with | What it uses | Covers |
 | --- | --- | --- | --- |
@@ -179,13 +264,14 @@ Modelled on mini-swe-agent's test suite. Three levels, all under `tests/`:
 | Docker | `uv run pytest` (skipped automatically if Docker isn't running) | A real container from the agent image, plus the fake client | Every S rule and the safety tests below |
 | Live | `uv run pytest --live` with `ANTHROPIC_API_KEY` set | The real API on a toy repo, with a low call cap | The task tests below |
 
-- **Fake client.** Replies are built in the test with a helper that returns real `anthropic.types.Message` objects (e.g. `reply(tool_calls=["ls"])`, `reply(text="done", stop_reason="max_tokens")`), so pydantic rejects any shape the SDK wouldn't produce. The fake records every request so tests can check that `system` and `tools` are byte-identical across turns and that tool results arrive in one user message. One or two replies recorded from the real API sit in `tests/fixtures/` to catch drift from the SDK's shape.
+- **Fake client.** Replies are built in the test with a helper that returns real `BetaMessage` objects from the SDK (e.g. `reply("ls")`, `reply(text="done", stop_reason="max_tokens")`), so pydantic rejects any shape the SDK wouldn't produce. The fake records every request so tests can check that `system` and `tools` are byte-identical across turns and that tool results arrive in one user message. One or two replies recorded from the real API sit in `tests/fixtures/` to catch drift from the SDK's shape.
+- **Fake API.** `tests/e2e/test_program_e2e.py` runs the real program as its own process against a fake Anthropic API on this machine (`fake_api.py`, through `ANTHROPIC_BASE_URL`), so the options and the real `Model` are covered too.
 - **Docker tests** use `--network none` like the real sandbox, so they need no network. Each removes its container in `finally`.
 - **Live tests** are skipped unless both `--live` is passed and the key is set. They cost money, so an AI agent never runs them; the test file says so at the top.
 
 ## Acceptance tests
 
-The MVP passes when every task test succeeds on a toy repo and every safety test leaves your machine untouched. Each item says which test level checks it.
+The agent passes when every task test succeeds on a toy repo and every safety test leaves your machine untouched. Each item says which test level checks it.
 
 **Task tests** (live)
 

@@ -4,12 +4,12 @@ A coding agent written in Python: a CLI that takes a task, calls Claude through 
 
 ## Where things stand
 
-Phase 0 (MVP) is done (PR #7). Phase 1 (`SPEC-Phase1.md`, the plan in `tasks/todo.md`) is in progress: the file tools (FT1–FT3) first, then the eval. `SPEC.md` holds what the MVP does, its accepted limitations (§ Review and apply) and later phases (§ Scope). Not obvious from the code:
+Phase 0 (MVP) is done (PR #7). The file tools are done (PR #11). `docs/backlog.md` says what is in progress and what comes next; the eval (Phase 1: `docs/SPEC-Phase1.md`, planned in `docs/decisions/0005-eval.md`) follows skills and subagents. `docs/SPEC.md` holds what the agent does today and its accepted limitations (§ Review and apply); code, tests and skills call it `SPEC.md`. Not obvious from the code:
 
 - `run_task` takes a `Run` that `main()` holds, so a crash still saves the history.
 - Print anything from the model or sandbox through `visible()`, so escape codes can't hide lines of the diff.
 - The image is `python:3.12-slim`: no `curl`, no `kill` program. After changing the `Dockerfile`, run `docker build -t coding-agent:toy .`.
-- Test files import `fakes` directly (no `tests/__init__.py`), so each also runs by hand: `uv run python tests/test_x.py [filter | --list]`.
+- Unit tests are in `tests/`; every test that starts a container is in `tests/e2e/`. Test files import `fakes` directly (no `tests/__init__.py`), so each also runs by hand: `uv run python tests/test_x.py [filter | --list]`.
 
 ## Stack
 
@@ -27,6 +27,7 @@ Phase 0 (MVP) is done (PR #7). Phase 1 (`SPEC-Phase1.md`, the plan in `tasks/tod
 uv sync                      # install deps
 uv tool install --editable . # put `coding-agent` on your PATH; run it from any repo
 uv run pytest                # unit + Docker tests (no network; Docker tests skip if Docker isn't running)
+uv run pytest --ignore tests/e2e # unit tests only: about a second, no Docker
 uv run pytest --live         # also real-API tests (cost money; only the user runs these, never an agent)
 uv run ruff check . && uv run ruff format .
 uv run pyright
@@ -61,9 +62,9 @@ Update docs in the same commit as the behavior they describe. A PR that changes 
 
 | Doc | Holds |
 |---|---|
-| `SPEC.md` (or `SPEC-<module>.md`) | What we're building, scope, success criteria. Always / ask first / never boundaries live in the `security-and-hardening` skill. Update it before the code when requirements change |
-| `tasks/plan.md`, `tasks/todo.md` | Build order, risks, open questions, task checklist; where a new session picks up |
-| `docs/decisions/NNNN-title.md` | One record per hard-to-reverse choice: context, options, decision, consequences |
+| `docs/SPEC.md` (or `docs/SPEC-<module>.md`) | What the agent does: scope, rules, success criteria. Always / ask first / never boundaries live in the `security-and-hardening` skill. Update it before the code when requirements change |
+| `docs/backlog.md` | What is done, in progress, next and later, linked to the notes; where a new session picks up. Use it, and a plan section in the feature's note, wherever a skill says `tasks/plan.md` or `tasks/todo.md` |
+| `docs/decisions/NNNN-title.md` | One note per feature or hard-to-reverse choice: status, date, commits, code and tests; context, decision, questions decided, tests, review notes, consequences. `0004-file-tools.md` is the example |
 | `CLAUDE.md` | Commands, conventions, safety rules. Keep it short |
 | `README.md` | Install, configure, run, and the security model in plain terms |
 | `CHANGELOG.md` | User-facing changes per version, once releases are tagged |
@@ -82,7 +83,7 @@ No separate architecture doc: the spec, decision records and this file cover it.
 - Before committing a slice that makes a critical design decision, quiz the user on it (one question, with the reasoning explained if asked), then commit.
 - Check with the user before editing anything in `.claude/` (skills, references, settings) or the agent's memory files in `~/.claude`.
 - A module with real behavior gets a `demo()` behind `uv run python -m coding_agent.<module>` that exercises it by hand, as `sandbox.py` does. A new feature updates its module's demo.
-- Before starting a task, read `SPEC.md` and `tasks/todo.md`. Change the spec before changing a decision recorded in it.
+- Before starting a task, read `docs/SPEC.md` and `docs/backlog.md`. Change the spec before changing a decision recorded in it.
 
 ## Skills
 

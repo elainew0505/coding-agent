@@ -1,4 +1,6 @@
-# Phase 1: evaluation detailed requirement
+# Phase 1: the eval
+
+**Not built yet.** The tasks to build it are in [decisions/0005-eval.md](decisions/0005-eval.md), and when it comes is in [backlog.md](backlog.md). "The MVP" below means the agent as it is today ([SPEC.md](SPEC.md)).
 
 Phase 1 adds `coding-agent eval`: it runs the agent on the 50 tasks of SWE-bench Verified Mini, each inside that task's own SWE-bench Docker image, collects one patch per task, grades the patches with the official SWE-bench harness, and reports pass rate, cost and calls per run. It is done when the pipeline grades the official fixes as 50 of 50, a full Haiku 5.5 run finishes within budget, and two runs can be compared task by task.
 
@@ -66,7 +68,7 @@ The five steps, built as a mode of the MVP's agent so eval measures the agent yo
 
 ### One agent, two modes
 
-The MVP was built for one repo copied from your machine with a human reviewing the diff. Eval differs only at the two ends of a task, so a run is split into a **Setup**, a shared middle and a **Finish** ([0003](docs/decisions/0003-setup-and-finish-modes.md)):
+The MVP was built for one repo copied from your machine with a human reviewing the diff. Eval differs only at the two ends of a task, so a run is split into a **Setup**, a shared middle and a **Finish** ([0003](decisions/0003-setup-and-finish-modes.md)):
 
 ```
              ┌──────── same for both modes ────────┐

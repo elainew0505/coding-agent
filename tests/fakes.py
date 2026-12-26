@@ -1,4 +1,5 @@
-"""Stand-ins for the real boundaries, so unit tests need no Docker and no API."""
+"""Stand-ins for the real boundaries, so unit tests need no Docker and no API, and
+other helpers that tests in several files share."""
 
 import itertools
 
@@ -131,3 +132,21 @@ class FakeSandbox:
             raise SandboxError(f"head: cannot open '{path}' for reading: No such file or directory")
         data = self.files[path]
         return data[:limit], len(data) > limit
+
+
+# The one source file of the `repo` fixture (conftest.py), with its bug and without.
+FIXED = "def add(a, b):\n    return a + b\n"
+BROKEN = "def add(a, b):\n    return a - b\n"
+
+
+def answering(*answers):
+    """An `ask` that gives `answers` in order, raising any that are exceptions."""
+    remaining = list(answers)
+
+    def ask(_prompt):
+        answer = remaining.pop(0)
+        if isinstance(answer, BaseException):
+            raise answer
+        return answer
+
+    return ask
