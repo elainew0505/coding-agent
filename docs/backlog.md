@@ -9,15 +9,12 @@ What's done, what's next, and ideas for later. When something is picked up, it g
 | **The first version (MVP):** one task per run in a Docker sandbox; you review the diff | [0001](decisions/0001-sandbox-instead-of-approvals.md), [0002](decisions/0002-copy-in-diff-out.md) | PR #7 | 2026-11-02 |
 | **File tools:** `read_file`, `write_file`, `edit_file`, and `--bash-only` to turn them off | [0004](decisions/0004-read-file.md), [0005](decisions/0005-write-file.md), [0006](decisions/0006-edit-file.md), [0007](decisions/0007-run-command.md) | PR #11 | 2026-12-26 |
 | **Tidying the repo:** test folders, one note per feature, `docs/`, `file_tools.py` | | PR #12 | 2026-12-26 |
+| **Reviewing each tool:** output order and timeouts in `run_command`, clearer descriptions | [0004](decisions/0004-read-file.md), [0005](decisions/0005-write-file.md), [0006](decisions/0006-edit-file.md), [0007](decisions/0007-run-command.md) | PR #13 | 2026-12-26 |
+| **Automatic checks on GitHub** for every pull request | | `.github/workflows/checks.yml` | 2026-12-26 |
 
 ## Now
 
-**Reviewing each tool**, one at a time, and fixing what's worth fixing:
-
-- [x] `read_file`: warn that line numbers aren't part of the file
-- [x] `write_file`: point to `edit_file` for changing part of a file
-- [x] `edit_file`: warn about mixed line endings, and clearer wording for `replace_all` and deleting
-- [x] `run_command`: output in order, no wrong "timed out", and how to see output that was cut
+Nothing in progress. Skills are next.
 
 ## Next
 
