@@ -139,6 +139,20 @@ def test_output_stops_at_the_cap_and_continuing_covers_every_line_once():
     assert seen == list(range(1, 5_001))
 
 
+def test_asking_for_a_huge_range_does_not_get_around_the_output_cap():
+    tool_input = {"path": "big.txt", "start_line": 1, "end_line": 5_000}
+    out, _ = read({"big.txt": lines_file(5_000)}, tool_input)
+    body, footer = out.content.rsplit("\n", 1)
+    assert len(body) <= FILE_OUTPUT_CHARS
+    assert "continue with start_line=" in footer
+
+
+def test_windows_line_endings_are_shown():
+    # edit_file matches exactly, so Claude has to see the \r to put it in old_string.
+    out, _ = read({"a.txt": b"one\r\ntwo\r\n"}, {"path": "a.txt"})
+    assert out.content == "     1\tone\r\n     2\ttwo\r\n[lines 1-2 of 2]"
+
+
 def test_a_file_longer_than_the_read_cap_says_so_and_points_to_run_command(monkeypatch):
     monkeypatch.setattr(file_tools, "FILE_MAX_BYTES", 20)
     # 20 bytes hold "line 1\nline 2\nline 3": line 3 has no newline yet, so it is cut in half.
