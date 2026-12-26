@@ -419,6 +419,8 @@ class Sandbox:
         the container resolves a relative path (T2). The host never holds more
         than limit + 1 bytes, however big the file is.
         """
+        if path == "-":
+            path = "./-"  # head reads standard input for "-", even after `--`
         out = self._file_exec("head", "-c", str(limit + 1), "--", path, timeout=timeout)
         return out[:limit], len(out) > limit
 

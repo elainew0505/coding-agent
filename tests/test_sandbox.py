@@ -329,6 +329,11 @@ def test_shell_text_in_a_path_or_content_is_written_exactly(sb, name):
     assert not any(e.name.startswith("pwned") for e in os.scandir("/tmp"))
 
 
+def test_a_file_named_dash_is_read_not_standard_input(sb):
+    sb.write_bytes("-", b"real\n")
+    assert sb.read_bytes("-", 1000) == (b"real\n", False)
+
+
 def test_read_bytes_stops_at_the_limit_and_says_the_file_was_cut(sb):
     sb.run("truncate -s 50M big.bin")  # 50 MB, sparse, so this is quick
     data, cut = sb.read_bytes("big.bin", 1000)
