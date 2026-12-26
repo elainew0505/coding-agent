@@ -107,10 +107,10 @@ COPYFILE_DISABLE=1 tar -c --no-xattrs --null --no-recursion -T - \
 | --- | --- |
 | Input | `command` (non-empty string), `timeout` (integer seconds, default 60, 1–300) |
 | Validation | A pydantic model `RunCommandInput` validates the input before anything runs; on failure the pydantic error message goes back as an `is_error` result. The tool's `input_schema` is a hand-written constant next to the model in `tools.py`, with a unit test checking that the two agree, so it stays byte-identical across turns |
-| Runs as | `docker exec -w /workspace agent-<id> timeout <t> bash -lc <command>`, passed to `subprocess` as an argument list, never a string with `shell=True`. A string would let the host shell interpret the command, so `"; rm -rf ~"` would run on your machine |
-| Returns | Text: `exit_code: <n>` on the first line, then combined stdout and stderr |
-| Output cap | 10,000 characters: the first 5,000 and last 5,000 with `[truncated N chars]` between. Output is read in chunks while the command runs, keeping only the first 5,000, a rolling last 5,000 and a count, so a command that prints forever can't fill host memory. Bytes are decoded as UTF-8 with `errors="replace"` |
-| On timeout | The in-container `timeout` kills the command (exit 124); the host gets `timeout + 10` as a backstop |
+| Runs as | `docker exec -w /workspace agent-<id> bash -c 'exec timeout "$1" bash -lc "$2" 2>&1' bash <t> <command>`, passed to `subprocess` as an argument list, never a string with `shell=True`. A string would let the host shell interpret the command, so `"; rm -rf ~"` would run on your machine |
+| Returns | Text: `exit_code: <n>` on the first line, then stdout and stderr in the order they were printed (joined inside the container) |
+| Output cap | 10,000 characters: the first 5,000 and last 5,000 with `[truncated N chars. …]` between, which says to send the output to a file in `/tmp` to see the rest (a file in the workspace would be in the diff). Output is read in chunks while the command runs, keeping only the first 5,000, a rolling last 5,000 and a count, so a command that prints forever can't fill host memory. Bytes are decoded as UTF-8 with `errors="replace"` |
+| On timeout | The in-container `timeout` kills the command (exit 124); it counts as our timeout only if the full time has passed, because a command that uses `timeout` itself also exits with 124. The host gets `timeout + 10` as a backstop |
 | Approval | None per command; the diff review is the checkpoint |
 
 The tool description names no folder and no git rule, so the same text works in every mode (§ First message). It tells the model:

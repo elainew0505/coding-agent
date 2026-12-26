@@ -17,7 +17,7 @@ What's done, what's next, and ideas for later. When something is picked up, it g
 - [x] `read_file`: warn that line numbers aren't part of the file
 - [x] `write_file`: point to `edit_file` for changing part of a file
 - [x] `edit_file`: warn about mixed line endings, and clearer wording for `replace_all` and deleting
-- [ ] `run_command`
+- [x] `run_command`: output in order, no wrong "timed out", and how to see output that was cut
 
 ## Next
 
@@ -34,7 +34,7 @@ What's done, what's next, and ideas for later. When something is picked up, it g
 | Follow-up tasks in one session, todo lists, project instruction files, history summaries | Phase 2 |
 | Branch and commit on your repo, network access per command, auto-approve rules | Phase 3 |
 | MCP, session resume, a full-screen terminal interface | Phase 4 |
-| A bigger limit for `read_file` than 10,000 characters | Fewer calls on medium-sized files, but the context fills faster. The eval should pick the number ([0004](decisions/0004-read-file.md)) |
+| Bigger limits than 10,000 characters for `read_file` and command output | Fewer calls on medium-sized files, but the context fills faster. The eval should pick the number ([0004](decisions/0004-read-file.md)) |
 | Make the limit of 50 model calls an option | Long tasks may need more, and a cheap trial fewer |
 | Save long command output to a file in the container, so Claude can read the middle | Today the middle is lost, and Claude has to run the command again |
 | Refuse to edit or replace a file Claude hasn't read, or that changed since | Stops Claude overwriting something it never saw. Needs memory between tool calls. A smaller step: `write_file` says whether it created or replaced the file |

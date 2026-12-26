@@ -32,6 +32,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -227,7 +228,10 @@ class _CappedOutput:
         dropped = self.total - len(self.head) - len(self.tail)
         if dropped <= 0:
             return self.head + self.tail
-        return f"{self.head}\n[truncated {dropped} chars]\n{self.tail}"
+        return (
+            f"{self.head}\n[truncated {dropped} chars. To see them, if the command is safe to "
+            f"repeat, run it again with `> /tmp/out.txt 2>&1` and search that file]\n{self.tail}"
+        )
 
 
 class Sandbox:
@@ -375,12 +379,18 @@ class Sandbox:
             "-w",
             WORKDIR,
             self.name,
-            "timeout",
-            str(timeout),  # in-container timeout: really stops the command
+            # A fixed script: the command is its $2, so it is never parsed here, and no
+            # host shell is involved. `timeout` runs in the container, so it really stops
+            # the command. 2>&1 joins the streams there: docker sends them separately, and
+            # they would arrive out of order.
             "bash",
-            "-lc",
-            command,  # command is ONE list item: no host shell involved
+            "-c",
+            'exec timeout "$1" bash -lc "$2" 2>&1',
+            "bash",
+            str(timeout),
+            command,
         ]
+        started = time.monotonic()
         try:
             proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         except (ValueError, OSError) as e:  # a NUL byte in the command, or one too long for the OS
@@ -404,7 +414,8 @@ class Sandbox:
             raise
         reader.join(5)
         output = out.text()
-        timed_out = proc.returncode == 124  # what `timeout` exits with when it stops a command
+        # 124 is what `timeout` exits with, but the command may have used `timeout` itself.
+        timed_out = proc.returncode == 124 and time.monotonic() - started >= timeout
         if timed_out:
             output += note
         return CommandResult(proc.returncode, output, timed_out=timed_out)
