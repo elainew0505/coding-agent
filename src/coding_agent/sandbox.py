@@ -381,7 +381,10 @@ class Sandbox:
             "-lc",
             command,  # command is ONE list item: no host shell involved
         ]
-        proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        try:
+            proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        except (ValueError, OSError) as e:  # a NUL byte in the command, or one too long for the OS
+            raise SandboxError(f"the command could not be started: {e}")
         out = _CappedOutput()
         reader = threading.Thread(target=out.read_from, args=(proc.stdout,), daemon=True)
         reader.start()

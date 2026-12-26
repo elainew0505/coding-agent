@@ -67,6 +67,21 @@ def test_repo_root_is_found_from_a_subfolder(repo):
     assert find_repo_root(repo / "sub") == repo.resolve()
 
 
+@pytest.mark.parametrize(
+    "command, reason",
+    [
+        ("printf 'a\x00b'", "null byte"),
+        ("echo " + "a" * 3_000_000, "too long"),  # over the OS limit on macOS and Linux
+    ],
+)
+def test_a_command_the_host_cannot_start_is_a_sandbox_error(command, reason):
+    # Not a crash: the model gets it as an error result, and the run's work is kept (L7).
+    sandbox = Sandbox("unused")
+    sandbox.started = True
+    with pytest.raises(SandboxError, match=reason):
+        sandbox.run(command)
+
+
 def test_kill_all_survives_a_hung_docker(monkeypatch):
     sandbox = Sandbox("unused")
     sandbox.started = True
