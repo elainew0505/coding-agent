@@ -165,7 +165,7 @@ src/coding_agent/
   prompts.py      # system prompt, tool description
   config.py       # model, limits, timeouts, image name, copy-in deny list
 tests/            # unit tests, one file per module; fakes.py holds the shared stand-ins
-  e2e/            # tests that start a real container, by area: sandbox, tools, cli, live
+  e2e/            # tests that start a real container, by area: sandbox, tools, cli, program, live
 ```
 
 The API key comes from the `ANTHROPIC_API_KEY` environment variable on the host. Add `.agent/` to your repo's `.gitignore`.
@@ -181,6 +181,7 @@ Modelled on mini-swe-agent's test suite. Three levels: unit tests in `tests/`, a
 | Live | `uv run pytest --live` with `ANTHROPIC_API_KEY` set | The real API on a toy repo, with a low call cap | The task tests below |
 
 - **Fake client.** Replies are built in the test with a helper that returns real `anthropic.types.Message` objects (e.g. `reply(tool_calls=["ls"])`, `reply(text="done", stop_reason="max_tokens")`), so pydantic rejects any shape the SDK wouldn't produce. The fake records every request so tests can check that `system` and `tools` are byte-identical across turns and that tool results arrive in one user message. One or two replies recorded from the real API sit in `tests/fixtures/` to catch drift from the SDK's shape.
+- **Fake API.** `tests/e2e/test_program_e2e.py` runs the real program as its own process against a fake Anthropic API on this machine (`fake_api.py`, through `ANTHROPIC_BASE_URL`), so the options and the real `Model` are covered too.
 - **Docker tests** use `--network none` like the real sandbox, so they need no network. Each removes its container in `finally`.
 - **Live tests** are skipped unless both `--live` is passed and the key is set. They cost money, so an AI agent never runs them; the test file says so at the top.
 

@@ -25,7 +25,7 @@ line-length = 100
 extend-exclude = ["*.md"]  # don't reformat code examples inside docs
 
 [tool.ruff.lint.isort]
-known-local-folder = ["fakes"]  # tests/fakes.py, imported as `fakes` so test files also run by hand
+known-local-folder = ["fakes", "fake_api"]  # test helpers, imported by name so test files also run by hand
 
 [tool.pyright]
 include = ["src", "tests"]
