@@ -14,21 +14,21 @@ What's done, what's next, and ideas for later. When something is picked up, it g
 **Tidying the repo**, with no change in what the agent does:
 
 - [x] Tests: unit tests in `tests/`, tests that start a container in `tests/e2e/`
-- [x] Notes: one note per feature, and this backlog
-- [ ] Code: move the file tools out of `tools.py` into their own module
+- [x] Notes: one note per feature, this backlog, and every document in `docs/`
+- [x] Code: the file tools have their own module, `file_tools.py`
 
 ## Next
 
 | Feature | What it is | To decide first |
 |---|---|---|
 | **Skills** | Saved instructions in a `SKILL.md`, run by typing `/name` or picked by Claude. Ported from the CodeCrafters repo | Where they load from. `SPEC.md` says nothing in the target repo may configure the agent; `~/.coding-agent/skills/` would keep that rule |
-| **Subagents** | An `Agent` tool that hands a task to a fresh conversation and gets a report back. Ported from the CodeCrafters repo | `SPEC.md` § Scope lists them under Phase 4, so it changes first |
+| **Subagents** | An `Agent` tool that hands a task to a fresh conversation and gets a report back. Ported from the CodeCrafters repo | How a subagent shares the parent's container, limits and cost |
 
 ## Later
 
 | Feature | Notes |
 |---|---|
-| **The eval** (`coding-agent eval`, Phase 1): 50 SWE-bench tasks, with pass rate and cost | Fully planned: [0005](decisions/0005-eval.md), [SPEC-Phase1.md](../SPEC-Phase1.md) |
+| **The eval** (`coding-agent eval`, Phase 1): 50 SWE-bench tasks, with pass rate and cost | Fully planned: [0005](decisions/0005-eval.md), [SPEC-Phase1.md](SPEC-Phase1.md) |
 | Follow-up tasks in one session, todo lists, project instruction files, history summaries | Phase 2 |
 | Branch and commit on your repo, network access per command, auto-approve rules | Phase 3 |
 | MCP, session resume, a full-screen terminal interface | Phase 4 |

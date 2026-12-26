@@ -1,6 +1,6 @@
 # Tasks: coding-agent MVP
 
-Plan: [plan.md](phase0-plan.md). Spec: [SPEC.md](../../SPEC.md). Every task also meets the Definition of Done (`.claude/references/definition-of-done.md`) and updates docs in the same commit.
+Plan: [plan.md](phase0-plan.md). Spec: [SPEC.md](../SPEC.md). Every task also meets the Definition of Done (`.claude/references/definition-of-done.md`) and updates docs in the same commit.
 
 **All checks:**
 

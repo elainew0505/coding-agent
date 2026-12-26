@@ -1,6 +1,6 @@
 # Implementation Plan: coding-agent MVP (Phase 0)
 
-Implements [SPEC.md](../../SPEC.md). Tasks, acceptance criteria and verification are in [todo.md](phase0-todo.md). One commit per task on `feature/mvp`; the user approves each before the next starts.
+Implements [SPEC.md](../SPEC.md). Tasks, acceptance criteria and verification are in [todo.md](phase0-todo.md). One commit per task on `feature/mvp`; the user approves each before the next starts.
 
 ## Overview
 

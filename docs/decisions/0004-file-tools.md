@@ -4,7 +4,7 @@
 - **Date:** 2026-11-03; finished 2026-12-26
 - **Commits:** `485b539` (PR [#11](https://github.com/elainew0505/coding-agent/pull/11), which holds the individual commits)
 - **Spec:** `SPEC.md` § File tools (T1–T6), § First message
-- **Code:** `src/coding_agent/tools.py` (the tools and `TOOL_SETS`), `sandbox.py` (`read_bytes`, `write_bytes`), `prompts.py`
+- **Code:** `src/coding_agent/file_tools.py` (the tools), `tools.py` (`TOOL_SETS`), `sandbox.py` (`read_bytes`, `write_bytes`), `prompts.py`
 - **Tests:** `tests/test_file_tools.py`, `tests/test_tools.py`; in a container, `tests/e2e/test_tools_e2e.py` and `tests/e2e/test_program_e2e.py`
 
 ## Context
