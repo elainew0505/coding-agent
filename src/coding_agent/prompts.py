@@ -113,7 +113,7 @@ Replace one exact piece of text in an existing file, and see the result.
 use write_file to create one.
 - `old_string` must match the file exactly, including whitespace and \
 indentation, and must appear once. If it appears more than once, add \
-surrounding lines to make it unique, or set `replace_all` to change every one.
+surrounding lines to make it unique; set `replace_all` only if every one should change.
 - The line number and tab that read_file shows before each line are not part of \
 the file: leave them out of `old_string` and `new_string`.
 - The result shows the edited lines with {EDIT_CONTEXT_LINES} lines of context on each side, \

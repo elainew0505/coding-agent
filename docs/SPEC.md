@@ -169,12 +169,14 @@ Matching is exact: line endings are never converted, and a line number copied fr
 - The edited lines with 3 lines of context above and below, numbered like `read_file` and stopping at 10,000 characters. The model sees where the edit landed without a second read.
 - With `replace_all`: how many places changed, windows around them until the cap, and the line numbers of the rest.
 
+- If the edit added LF lines to a file that was all CRLF: a warning that the file now has both. The edit is kept.
+
 **These are `is_error` results** that say what to do next, and leave the file unchanged:
 
 | Problem | What the error adds |
 | --- | --- |
 | No match | If the file contains `\r\n`: it uses CRLF line endings, so put `\r\n` in `old_string` and `new_string`, or use `write_file` |
-| More than one match without `replace_all` | The line numbers of the first 10 matches (then "and N more"), and to add surrounding lines or use `replace_all` |
+| More than one match without `replace_all` | The line numbers of the first 10 matches (then "and N more"), and to add surrounding lines, or use `replace_all` only if every one should change |
 | `old_string` equal to `new_string` | The edit would change nothing |
 | A file that isn't valid UTF-8, or a file or result over 1,000,000 bytes | What to do with `run_command` instead (T6) |
 

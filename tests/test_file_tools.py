@@ -667,6 +667,50 @@ def test_edit_file_tool_definition_shape():
     assert "/workspace" not in description  # mode-neutral: the folder is in the first message
 
 
+MIXED = "now has both CRLF and LF line endings"
+
+
+@pytest.mark.parametrize("replace_all", [False, True])
+def test_adding_an_lf_line_to_a_crlf_file_is_done_but_warned_about(replace_all):
+    sb = FakeSandbox(files={"a": b"one\r\ntwo\r\ntwo!\r\n"})
+    old = "two" if replace_all else "one"
+    tool_input = {"path": "a", "old_string": old, "new_string": "x\ny", "replace_all": replace_all}
+    out = edit_file(tool_input, sb)
+    assert not out.is_error
+    assert sb.writes[0][1].count(b"x\ny") == (2 if replace_all else 1)
+    assert MIXED in out.content
+    assert "\\r\\n in new_string" in out.content
+
+
+@pytest.mark.parametrize(
+    "data, old, new",
+    [
+        (b"one\r\ntwo\r\n", "one", "x\r\ny"),  # the added line is CRLF too
+        (b"one\r\ntwo\r\n", "one", "x"),  # no line added
+        (b"one\ntwo\n", "one", "x\ny"),  # an LF file
+        (b"one\r\ntwo\n", "one", "x\ny"),  # mixed before the edit
+        (b"one\r\ntwo", "\r\n", "\n"),  # every ending converted: nothing is mixed
+    ],
+)
+def test_no_line_ending_warning_when_the_edit_did_not_mix_them(data, old, new):
+    sb = FakeSandbox(files={"a": data})
+    out = edit_file({"path": "a", "old_string": old, "new_string": new}, sb)
+    assert not out.is_error
+    assert MIXED not in out.content
+
+
+def test_replace_all_is_only_suggested_when_every_match_should_change():
+    # Offered as an equal choice, it is an easy way past the error that edits too much.
+    sb = FakeSandbox(files={"a": b"x\nx\n"})
+    out = edit_file({"path": "a", "old_string": "x", "new_string": "y"}, sb)
+    assert "Only if every one should change" in out.content
+    assert "only if every one should change" in EDIT_FILE_TOOL.get("description", "")
+
+
+def test_claude_is_told_that_an_empty_new_string_deletes_the_text():
+    assert "empty to delete" in EDIT_FILE_SCHEMA["properties"]["new_string"]["description"]
+
+
 @pytest.mark.parametrize("tool", [READ_FILE_TOOL, EDIT_FILE_TOOL], ids=lambda t: t["name"])
 def test_claude_is_warned_that_line_numbers_are_not_part_of_the_file(tool):
     # edit_file doesn't strip a copied number, so both descriptions have to warn about it.

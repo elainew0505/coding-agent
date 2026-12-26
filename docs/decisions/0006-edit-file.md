@@ -13,6 +13,14 @@
 | Where is the replacement done? | In the program's memory, then the whole file is written back | The container only needs `head`, `cat` and `sh`, so it works in every eval image, and it can be tested without Docker |
 | What does `edit_file` return? | The edited lines with 3 lines of context each side | Claude can spot a wrong place or bad indentation without a second read, and it stays cheap |
 | What if `old_string` appears more than once? | An error with the line numbers of the first 10 matches | "More than one match" alone makes Claude guess which one it meant |
+| Near matches | Never used; the text must match exactly | Guessing can quietly change the wrong place |
+| Empty `old_string` | An error | Creating files is `write_file`'s job |
+| Empty `new_string` | Deletes the text, and the description says so | Claude shouldn't have to guess |
+| `replace_all` | Suggested only if every match should change | As an equal choice it is an easy way past the error, and edits too much |
+| Windows line endings | Kept exactly, and a failed match explains them | Nothing Claude didn't target is changed |
+| An LF line added to a Windows file | The edit is kept, with a warning | Converting silently would be a guess |
+| Must Claude read a file before editing it? | No | Needs memory between calls. In the backlog |
+| Several edits in one call | No | In the backlog |
 
 ## Left out for now
 
