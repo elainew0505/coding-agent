@@ -9,7 +9,7 @@ Phase 0 (MVP) is done (PR #7). Phase 1 (`SPEC-Phase1.md`, the plan in `tasks/tod
 - `run_task` takes a `Run` that `main()` holds, so a crash still saves the history.
 - Print anything from the model or sandbox through `visible()`, so escape codes can't hide lines of the diff.
 - The image is `python:3.12-slim`: no `curl`, no `kill` program. After changing the `Dockerfile`, run `docker build -t coding-agent:toy .`.
-- Test files import `fakes` directly (no `tests/__init__.py`), so each also runs by hand: `uv run python tests/test_x.py [filter | --list]`.
+- Unit tests are in `tests/`; every test that starts a container is in `tests/e2e/`. Test files import `fakes` directly (no `tests/__init__.py`), so each also runs by hand: `uv run python tests/test_x.py [filter | --list]`.
 
 ## Stack
 
@@ -27,6 +27,7 @@ Phase 0 (MVP) is done (PR #7). Phase 1 (`SPEC-Phase1.md`, the plan in `tasks/tod
 uv sync                      # install deps
 uv tool install --editable . # put `coding-agent` on your PATH; run it from any repo
 uv run pytest                # unit + Docker tests (no network; Docker tests skip if Docker isn't running)
+uv run pytest --ignore tests/e2e # unit tests only: about a second, no Docker
 uv run pytest --live         # also real-API tests (cost money; only the user runs these, never an agent)
 uv run ruff check . && uv run ruff format .
 uv run pyright

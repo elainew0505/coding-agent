@@ -164,14 +164,15 @@ src/coding_agent/
   tools.py        # run_command and the file tools: input models, input_schema constants, handlers, tool sets
   prompts.py      # system prompt, tool description
   config.py       # model, limits, timeouts, image name, copy-in deny list
-tests/
+tests/            # unit tests, one file per module; fakes.py holds the shared stand-ins
+  e2e/            # tests that start a real container, by area: sandbox, tools, cli, live
 ```
 
 The API key comes from the `ANTHROPIC_API_KEY` environment variable on the host. Add `.agent/` to your repo's `.gitignore`.
 
 ## Testing
 
-Modelled on mini-swe-agent's test suite. Three levels, all under `tests/`:
+Modelled on mini-swe-agent's test suite. Three levels: unit tests in `tests/`, and the Docker and live tests, which start a container, in `tests/e2e/`:
 
 | Level | Runs with | What it uses | Covers |
 | --- | --- | --- | --- |

@@ -353,7 +353,7 @@ Spec: `SPEC.md` § File tools (T1–T6), [0004](../docs/decisions/0004-file-tool
 
 **Dependencies:** Task 11
 
-**Files likely touched:** `tests/test_live.py`, `README.md`, `CLAUDE.md` (§ Commands), `SPEC-Phase1.md` (acceptance boxes)
+**Files likely touched:** `tests/e2e/test_live.py`, `README.md`, `CLAUDE.md` (§ Commands), `SPEC-Phase1.md` (acceptance boxes)
 
 **Estimated scope:** Small
 

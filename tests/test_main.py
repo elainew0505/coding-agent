@@ -1,18 +1,15 @@
 """
-test_main.py - review, apply, trajectory and the coding-agent command
-(SPEC.md § How a run works, D1-D6, § Trajectory).
-
-The review and trajectory tests use a real git repo in a temp folder but no
-Docker. The end-to-end test runs the whole command in a real container with
-a scripted model in place of Claude, so it costs nothing.
+test_main.py - review, apply, trajectory and the command line
+(SPEC.md § How a run works, D1-D6, § Trajectory). The review and trajectory
+tests use a real git repo in a temp folder, but no Docker and no API.
 
 Run them like any test:
   uv run pytest tests/test_main.py -v
 
 Or by hand:
-  uv run python tests/test_main.py              # every test, verbose
-  uv run python tests/test_main.py review       # only tests whose name matches
-  uv run python tests/test_main.py --list       # list the test names
+  uv run python tests/test_main.py             # every test, verbose
+  uv run python tests/test_main.py review      # only tests whose name matches
+  uv run python tests/test_main.py --list      # list the test names
 """
 
 import json
@@ -25,14 +22,9 @@ from coding_agent.__main__ import USAGE, main, parse_args
 from coding_agent.agent import Run, review, write_trajectory
 from coding_agent.config import MODEL, TOOL_SET
 from coding_agent.prompts import SYSTEM_PROMPTS
-from coding_agent.sandbox import LABEL, Diff
+from coding_agent.sandbox import Diff
 
-from fakes import FakeModel, reply
-
-FIXED = "def add(a, b):\n    return a + b\n"
-BROKEN = "def add(a, b):\n    return a - b\n"
-BUGGY_LINE = "return list(range(start, end))"  # the toy repo's planted off-by-one
-FIXED_LINE = "return list(range(start, end + 1))"
+from fakes import BROKEN, FIXED, answering, reply
 
 
 def fix_patch(repo):
@@ -45,37 +37,8 @@ def fix_patch(repo):
     return Diff(patch=patch, stat=" app.py | 2 +-\n")
 
 
-def answering(*answers):
-    """An `ask` that gives `answers` in order, raising any that are exceptions."""
-    remaining = list(answers)
-
-    def ask(_prompt):
-        answer = remaining.pop(0)
-        if isinstance(answer, BaseException):
-            raise answer
-        return answer
-
-    return ask
-
-
 def quiet(*_):
     """Swallow printing."""
-
-
-def only_trajectory(repo):
-    """The one trajectory a run wrote, as a dict."""
-    [trajectory] = (repo / ".agent" / "trajectories").iterdir()
-    return json.loads(trajectory.read_text())
-
-
-def no_containers_left():
-    left = subprocess.run(
-        ["docker", "ps", "-aq", "--filter", f"label={LABEL}"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    return left.stdout.strip() == ""
 
 
 # --- review (D2-D5) ----------------------------------------------------------
@@ -239,83 +202,6 @@ def test_missing_api_key_fails_before_docker_starts(repo, monkeypatch, capsys):
     assert main(["fix it"]) == 1
     assert "ANTHROPIC_API_KEY" in capsys.readouterr().err
     assert not (repo / ".agent" / "trajectories").exists()  # nothing ran, nothing to save
-
-
-def test_end_to_end_with_a_scripted_model(image, repo, monkeypatch):
-    """The whole command, run from a subfolder, with a fake model playing Claude."""
-    monkeypatch.chdir(repo / "sub")
-    monkeypatch.setattr("builtins.input", answering("a"))
-    model = FakeModel(reply("sed -i 's/a - b/a + b/' app.py"), reply(text="Fixed add()."))
-
-    assert main(["fix add"], model=model, image=image) == 0
-
-    assert (repo / "app.py").read_text() == FIXED
-    data = only_trajectory(repo)
-    assert (data["stop_reason"], data["outcome"]) == ("done", "applied")
-    assert data["model"] == "claude-haiku-5-5"  # the default
-    assert no_containers_left()
-
-
-def test_the_file_tools_fix_the_toy_bug_end_to_end(image, toy_repo, monkeypatch, capsys):
-    """The default tool set on the real toy repo: read, edit, run its tests, apply (T1, T5)."""
-    monkeypatch.chdir(toy_repo)
-    monkeypatch.setattr("builtins.input", answering("a"))
-    path = "calc/ranges.py"
-    before = (toy_repo / path).read_text()
-    edit = {"path": path, "old_string": BUGGY_LINE, "new_string": FIXED_LINE}
-    model = FakeModel(
-        reply(("read_file", {"path": path})),
-        reply(("edit_file", edit)),
-        reply("python -m pytest -q"),
-        reply(text="Fixed the off-by-one."),
-        tool_set="all",
-    )
-
-    assert main(["fix the failing test"], model=model, image=image) == 0
-
-    assert (toy_repo / path).read_text() == before.replace(BUGGY_LINE, FIXED_LINE) != before
-    data = only_trajectory(toy_repo)
-    assert (data["stop_reason"], data["outcome"]) == ("done", "applied")
-    results = [m["content"][0] for m in data["messages"][2::2]]
-    assert not any(r["is_error"] for r in results)
-    assert results[2]["content"].startswith("exit_code: 0")  # the repo's tests now pass
-    assert f"edit_file {path}\n" in capsys.readouterr().out
-    assert no_containers_left()
-
-
-def test_the_trajectory_records_the_set_the_model_used(image, repo, monkeypatch):
-    monkeypatch.chdir(repo)
-    monkeypatch.setattr("builtins.input", answering("d"))
-    model = FakeModel(reply(text="Nothing to do."), tool_set="all")
-    assert main(["look"], model=model, image=image) == 0
-    assert only_trajectory(repo)["tool_set"] == "all"
-
-
-def test_ctrl_c_mid_task_still_reviews_and_cleans_up(image, repo, monkeypatch):
-    monkeypatch.chdir(repo)
-    monkeypatch.setattr("builtins.input", answering("d"))
-    model = FakeModel(reply("sed -i 's/a - b/a + b/' app.py"), KeyboardInterrupt())
-
-    assert main(["fix add"], model=model, image=image) == 0
-
-    assert (repo / "app.py").read_text() == BROKEN  # discarded at the review
-    data = only_trajectory(repo)
-    assert (data["stop_reason"], data["outcome"]) == ("interrupted", "discarded")
-    assert no_containers_left()
-
-
-def test_crash_mid_task_still_cleans_up_and_keeps_the_history(image, repo, monkeypatch):
-    monkeypatch.chdir(repo)
-    model = FakeModel(reply("ls"), RuntimeError("bug in the harness"))
-
-    with pytest.raises(RuntimeError):
-        main(["fix add"], model=model, image=image)
-
-    assert (repo / "app.py").read_text() == BROKEN
-    data = only_trajectory(repo)
-    assert (data["stop_reason"], data["outcome"]) == ("crashed", "not reviewed")
-    assert len(data["messages"]) == 3  # task, the ls call, its result: what to debug from
-    assert no_containers_left()
 
 
 # --- run by hand -------------------------------------------------------------
