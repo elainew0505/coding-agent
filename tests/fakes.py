@@ -4,7 +4,7 @@ import itertools
 
 from anthropic.types.beta import BetaMessage
 
-from coding_agent.sandbox import CommandResult
+from coding_agent.sandbox import CommandResult, SandboxError
 
 _ids = itertools.count(1)
 
@@ -15,6 +15,7 @@ def reply(*commands, text="", stop_reason=None, input_tokens=100, output_tokens=
     reply("ls", "pytest")                -> two run_command calls (stop_reason tool_use)
     reply(text="Done.")                  -> a final answer (end_turn)
     reply("ls", stop_reason="max_tokens") -> a cut-off reply holding a tool call
+    reply(("read_file", {"path": "a"}))  -> a call to another tool, as (name, input)
     Built with model_validate, so pydantic rejects shapes the SDK wouldn't produce.
     """
     content = [{"type": "text", "text": text}] if text else []
@@ -22,8 +23,8 @@ def reply(*commands, text="", stop_reason=None, input_tokens=100, output_tokens=
         {
             "type": "tool_use",
             "id": f"toolu_{next(_ids)}",
-            "name": "run_command",
-            "input": {"command": command},
+            "name": command[0] if isinstance(command, tuple) else "run_command",
+            "input": command[1] if isinstance(command, tuple) else {"command": command},
         }
         for command in commands
     ]
@@ -50,8 +51,9 @@ class FakeModel:
     """Returns scripted replies in order (or raises one, if it's an exception).
     Records the history it was given on each call."""
 
-    def __init__(self, *replies):
+    def __init__(self, *replies, tool_set="bash"):
         self.replies = list(replies)
+        self.tool_set = tool_set  # the loop builds its registry from this, as with Model
         self.seen = []
 
     def query(self, messages):
@@ -92,15 +94,40 @@ class _FakeStream:
 
 
 class FakeSandbox:
-    """Records each command and returns a preset result (or raises)."""
+    """Records each command and returns a preset result (or raises).
 
-    def __init__(self, result=None, error=None):
+    `files` maps path -> bytes for the file tools; `read_bytes` follows the real
+    Sandbox's contract: (data cut to `limit`, whether the file was longer), and
+    `write_bytes` stores what it is given.
+    """
+
+    def __init__(self, result=None, error=None, files=None, write_error=None):
         self.result = result or CommandResult(0, "")
         self.error = error
+        self.write_error = write_error  # fails writes only, so a read-then-write tool can be tested
+        self.files = files or {}
         self.commands = []
+        self.reads = []
+        self.writes = []
 
     def run(self, command, timeout):
         self.commands.append((command, timeout))
         if self.error:
             raise self.error
         return self.result
+
+    def write_bytes(self, path, data):
+        self.writes.append((path, data))
+        failure = self.error or self.write_error
+        if failure:
+            raise failure
+        self.files[path] = data
+
+    def read_bytes(self, path, limit):
+        self.reads.append((path, limit))
+        if self.error:
+            raise self.error
+        if path not in self.files:
+            raise SandboxError(f"head: cannot open '{path}' for reading: No such file or directory")
+        data = self.files[path]
+        return data[:limit], len(data) > limit

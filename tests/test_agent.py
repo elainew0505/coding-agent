@@ -20,9 +20,9 @@ import pytest
 from coding_agent.agent import Run, run_task
 from coding_agent.config import CONTEXT_THRESHOLD, MAX_CALLS
 from coding_agent.model import FALLBACK_BETA, FALLBACK_MODELS, Model
-from coding_agent.prompts import SYSTEM_PROMPT
+from coding_agent.prompts import SYSTEM_PROMPTS
 from coding_agent.sandbox import CommandResult
-from coding_agent.tools import TOOL
+from coding_agent.tools import TOOL_BASH_ONLY, definitions
 
 from fakes import FakeClient, FakeModel, FakeSandbox, reply
 
@@ -31,8 +31,8 @@ def quiet(*_):
     """Swallow the loop's printing."""
 
 
-def go(*replies, sandbox=None):
-    model = FakeModel(*replies)
+def go(*replies, sandbox=None, tool_set="bash"):
+    model = FakeModel(*replies, tool_set=tool_set)
     sandbox = sandbox or FakeSandbox(CommandResult(0, "ok\n"))
     return run_task(Run.for_task("fix the bug"), model, sandbox, out=quiet), model, sandbox
 
@@ -50,6 +50,14 @@ def test_runs_tools_then_finishes():
     assert run.messages[2]["role"] == "user"
     assert [r["tool_use_id"] for r in results] == [b.id for b in run.messages[1]["content"]]
     assert all(r["content"] == "exit_code: 0\nok\n" and not r["is_error"] for r in results)
+
+
+def test_the_first_message_holds_the_facts_of_this_mode_then_the_task():
+    [message] = Run.for_task("fix the bug").messages
+    assert message["role"] == "user"
+    assert "/workspace" in message["content"]
+    assert "git init" in message["content"]
+    assert message["content"].endswith("\n\nfix the bug")  # the task, exactly as typed
 
 
 def test_history_is_append_only():
@@ -151,7 +159,76 @@ def test_prints_commands_and_text():
     assert printed == ["Looking.", "$ ls", "a\nb", "Done."]
 
 
+@pytest.mark.parametrize(
+    "name, tool_input, line",
+    [
+        ("read_file", {"path": "a.py"}, "read_file a.py"),
+        ("read_file", {"path": "a.py", "start_line": 10, "end_line": 40}, "read_file a.py:10-40"),
+        ("read_file", {"path": "a.py", "start_line": 10}, "read_file a.py:10-"),
+        ("read_file", {"path": "a.py", "end_line": 40}, "read_file a.py:1-40"),
+        ("write_file", {"path": "a.py", "content": "secret\n"}, "write_file a.py"),
+        ("edit_file", {"path": "a.py", "old_string": "x", "new_string": "y"}, "edit_file a.py"),
+        # Untrusted and not validated yet: still one visible line, never a crash.
+        ("edit_file", {"path": "a\n$ ls\x1b[2K"}, "edit_file a\\n$ ls\\x1b[2K"),
+        ("read_file", {}, "read_file"),
+        ("read_file", {"path": 5, "start_line": "x"}, "read_file 5:x-"),
+        ("read_file", ["a.py"], "read_file"),
+        ("made_up", {"path": "a.py"}, "made_up a.py"),
+    ],
+)
+def test_each_file_tool_call_prints_one_line(name, tool_input, line):
+    printed = []
+    call = reply((name, {}))
+    [block] = call.content
+    assert block.type == "tool_use"
+    block.input = tool_input  # set after, so shapes the SDK wouldn't build get through
+    sandbox = FakeSandbox(files={"a.py": b"x = 1\n"})
+    run = run_task(
+        Run.for_task("t"),
+        FakeModel(call, reply(text="Done."), tool_set="all"),
+        sandbox,
+        out=printed.append,
+    )
+    assert printed[0] == line
+    assert run.stop_reason == "done"
+
+
 # --- the model wrapper -------------------------------------------------------
+
+
+def test_a_file_tool_call_runs_when_the_set_has_it():
+    sb = FakeSandbox(files={"a.py": b"x = 1\n"})
+    run, _, _ = go(
+        reply(("read_file", {"path": "a.py"})), reply(text="ok"), sandbox=sb, tool_set="all"
+    )
+    [result] = run.messages[2]["content"]
+    assert not result["is_error"] and "x = 1" in result["content"]
+
+
+def test_a_tool_outside_the_runs_set_is_an_error_result_and_the_run_goes_on():
+    sb = FakeSandbox(files={"a.py": b"x = 1\n"})
+    run, _, _ = go(reply(("read_file", {"path": "a.py"})), reply(text="ok"), sandbox=sb)
+    [result] = run.messages[2]["content"]
+    assert result["is_error"] and result["content"] == "Unknown tool: read_file"
+    assert sb.reads == [] and run.stop_reason == "done"
+
+
+def test_the_model_sends_the_tools_of_its_set():
+    client = FakeClient(reply("ls"), reply("ls"))
+    Model(tool_set="bash", client=client).query([{"role": "user", "content": "a"}])
+    Model(client=client).query([{"role": "user", "content": "a"}])
+    bash, everything = client.requests
+    assert bash["tools"] == definitions("bash") == [TOOL_BASH_ONLY]
+    assert everything["tools"] == definitions("all")  # the default
+
+
+def test_the_model_sends_the_system_prompt_of_its_set():
+    client = FakeClient(reply("ls"), reply("ls"))
+    Model(tool_set="bash", client=client).query([{"role": "user", "content": "a"}])
+    Model(tool_set="all", client=client).query([{"role": "user", "content": "a"}])
+    bash, everything = client.requests
+    assert bash["system"] == SYSTEM_PROMPTS["bash"]
+    assert everything["system"] == SYSTEM_PROMPTS["all"]
 
 
 def test_every_request_has_the_same_system_and_tools():
@@ -160,8 +237,8 @@ def test_every_request_has_the_same_system_and_tools():
     model.query([{"role": "user", "content": "a"}])
     model.query([{"role": "user", "content": "b"}])
     first, second = client.requests
-    assert first["system"] == second["system"] == SYSTEM_PROMPT
-    assert first["tools"] == second["tools"] == [TOOL]
+    assert first["system"] == second["system"] == SYSTEM_PROMPTS["all"]
+    assert first["tools"] == second["tools"] == definitions("all")
 
 
 def test_default_model_is_haiku_without_a_fallback():

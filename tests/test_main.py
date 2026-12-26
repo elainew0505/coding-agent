@@ -21,14 +21,18 @@ import sys
 
 import pytest
 
-from coding_agent.__main__ import main
+from coding_agent.__main__ import USAGE, main, parse_args
 from coding_agent.agent import Run, review, write_trajectory
+from coding_agent.config import MODEL, TOOL_SET
+from coding_agent.prompts import SYSTEM_PROMPTS
 from coding_agent.sandbox import LABEL, Diff
 
 from fakes import FakeModel, reply
 
 FIXED = "def add(a, b):\n    return a + b\n"
 BROKEN = "def add(a, b):\n    return a - b\n"
+BUGGY_LINE = "return list(range(start, end))"  # the toy repo's planted off-by-one
+FIXED_LINE = "return list(range(start, end + 1))"
 
 
 def fix_patch(repo):
@@ -153,6 +157,25 @@ def test_trajectory_holds_the_whole_run_and_no_key(repo, monkeypatch):
     assert data["messages"][1]["content"][1]["input"] == {"command": "ls"}
 
 
+def test_trajectory_records_the_tool_set_and_its_tools(repo):
+    run = Run(messages=[], stop_reason="done")
+    data = json.loads(write_trajectory(repo, "t", run, "applied", tool_set="all").read_text())
+    assert data["tool_set"] == "all"
+    assert data["system"] == SYSTEM_PROMPTS["all"]
+    assert [t["name"] for t in data["tools"]] == [
+        "run_command",
+        "read_file",
+        "write_file",
+        "edit_file",
+    ]
+
+
+def test_trajectory_records_the_bash_sets_own_system_prompt(repo):
+    run = Run(messages=[], stop_reason="done")
+    data = json.loads(write_trajectory(repo, "t", run, "applied", tool_set="bash").read_text())
+    assert data["system"] == SYSTEM_PROMPTS["bash"]
+
+
 def test_trajectory_is_written_even_if_the_run_never_started(repo):
     data = json.loads(write_trajectory(repo, "t", None, "not reviewed").read_text())
     assert data["stop_reason"] == "not started"
@@ -171,6 +194,31 @@ def test_usage_error_without_a_task(capsys):
 def test_usage_error_for_a_bad_command_line(argv, capsys):
     assert main(argv) == 2
     assert "usage" in capsys.readouterr().err
+
+
+def test_the_default_tool_set_is_all():
+    assert parse_args(["fix it"]) == (MODEL, "all", "fix it")
+    assert TOOL_SET == "all"
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["--bash-only", "fix it"],
+        ["--model", "claude-opus-5-5", "--bash-only", "fix it"],
+        ["--bash-only", "--model", "claude-opus-5-5", "fix it"],
+    ],
+)
+def test_bash_only_picks_the_bash_set_in_any_order(argv):
+    parsed = parse_args(argv)
+    assert parsed is not None
+    model_name, tool_set, task = parsed
+    assert (tool_set, task) == ("bash", "fix it")
+    assert model_name == ("claude-opus-5-5" if "--model" in argv else MODEL)
+
+
+def test_the_usage_line_names_bash_only():
+    assert "--bash-only" in USAGE
 
 
 def test_outside_a_repo_is_an_error(tmp_path, monkeypatch, capsys):
@@ -206,6 +254,41 @@ def test_end_to_end_with_a_scripted_model(image, repo, monkeypatch):
     assert (data["stop_reason"], data["outcome"]) == ("done", "applied")
     assert data["model"] == "claude-haiku-5-5"  # the default
     assert no_containers_left()
+
+
+def test_the_file_tools_fix_the_toy_bug_end_to_end(image, toy_repo, monkeypatch, capsys):
+    """The default tool set on the real toy repo: read, edit, run its tests, apply (T1, T5)."""
+    monkeypatch.chdir(toy_repo)
+    monkeypatch.setattr("builtins.input", answering("a"))
+    path = "calc/ranges.py"
+    before = (toy_repo / path).read_text()
+    edit = {"path": path, "old_string": BUGGY_LINE, "new_string": FIXED_LINE}
+    model = FakeModel(
+        reply(("read_file", {"path": path})),
+        reply(("edit_file", edit)),
+        reply("python -m pytest -q"),
+        reply(text="Fixed the off-by-one."),
+        tool_set="all",
+    )
+
+    assert main(["fix the failing test"], model=model, image=image) == 0
+
+    assert (toy_repo / path).read_text() == before.replace(BUGGY_LINE, FIXED_LINE) != before
+    data = only_trajectory(toy_repo)
+    assert (data["stop_reason"], data["outcome"]) == ("done", "applied")
+    results = [m["content"][0] for m in data["messages"][2::2]]
+    assert not any(r["is_error"] for r in results)
+    assert results[2]["content"].startswith("exit_code: 0")  # the repo's tests now pass
+    assert f"edit_file {path}\n" in capsys.readouterr().out
+    assert no_containers_left()
+
+
+def test_the_trajectory_records_the_set_the_model_used(image, repo, monkeypatch):
+    monkeypatch.chdir(repo)
+    monkeypatch.setattr("builtins.input", answering("d"))
+    model = FakeModel(reply(text="Nothing to do."), tool_set="all")
+    assert main(["look"], model=model, image=image) == 0
+    assert only_trajectory(repo)["tool_set"] == "all"
 
 
 def test_ctrl_c_mid_task_still_reviews_and_cleans_up(image, repo, monkeypatch):

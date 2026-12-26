@@ -14,10 +14,10 @@ from datetime import datetime
 
 import anthropic
 
-from coding_agent.config import CONTEXT_THRESHOLD, MAX_CALLS, MODEL
-from coding_agent.prompts import SYSTEM_PROMPT
+from coding_agent.config import CONTEXT_THRESHOLD, MAX_CALLS, MODEL, TOOL_SET
+from coding_agent.prompts import SYSTEM_PROMPTS, first_message
 from coding_agent.sandbox import apply_patch
-from coding_agent.tools import TOOL, ToolResult, run_command
+from coding_agent.tools import Tools, definitions
 
 PREVIEW_LINES = 5  # lines of each command's output shown to the user (§ Output)
 
@@ -44,7 +44,7 @@ class Run:
 
     @classmethod
     def for_task(cls, task):
-        return cls(messages=[{"role": "user", "content": task}])
+        return cls(messages=[{"role": "user", "content": first_message(task)}])
 
 
 def input_tokens(usage):
@@ -65,6 +65,7 @@ def run_task(run, model, sandbox, out=print):
     Never raises for API errors or Ctrl+C: both end the task, and the caller
     goes to review either way (D6).
     """
+    tools = Tools(sandbox, model.tool_set)  # bound to the sandbox once
     while run.calls < MAX_CALLS:  # L4
         try:
             reply = model.query(run.messages)
@@ -89,9 +90,7 @@ def run_task(run, model, sandbox, out=print):
 
         try:
             results = [
-                _run_tool(block, sandbox, out)
-                for block in reply.content
-                if block.type == "tool_use"
+                _run_tool(block, tools, out) for block in reply.content if block.type == "tool_use"
             ]
         except KeyboardInterrupt:  # L8: the sandbox already killed the command
             return _stop(run, "interrupted", "Stopped by Ctrl+C.")
@@ -103,14 +102,23 @@ def run_task(run, model, sandbox, out=print):
     return _stop(run, "call_cap", f"Hit the cap of {MAX_CALLS} model calls.")
 
 
-def _run_tool(block, sandbox, out):
+def _call_line(name, tool_input):
+    """What the user sees for one call: `$ <command>`, or for a file tool one line
+    such as `read_file src/app.py:10-40` (T6). The input isn't validated yet."""
+    given = tool_input if isinstance(tool_input, dict) else {}
+    if name == "run_command":
+        return f"$ {given.get('command', '')}"
+    line = f"{name} {given.get('path', '')}".rstrip()
+    start, end = given.get("start_line"), given.get("end_line")
+    if start or end:
+        line += f":{start or 1}-{end or ''}"
+    return line.replace("\n", "\\n")  # a newline in a path must not fake a second line
+
+
+def _run_tool(block, tools, out):
     """Run one tool_use block and turn the outcome into a tool_result block."""
-    if block.name == "run_command":
-        command = block.input.get("command", "") if isinstance(block.input, dict) else ""
-        out(visible(f"$ {command}"))
-        result = run_command(block.input, sandbox)
-    else:
-        result = ToolResult(f"Unknown tool: {block.name}", is_error=True)
+    out(visible(_call_line(block.name, block.input)))
+    result = tools.call(block.name, block.input)
     lines = result.content.splitlines()
     if lines and lines[0].startswith("exit_code:"):
         lines = lines[1:]
@@ -169,7 +177,7 @@ def review(diff, root, ask=None, out=print):
 # --- trajectory (§ Trajectory) -----------------------------------------------
 
 
-def write_trajectory(root, task, run, outcome, model=MODEL):
+def write_trajectory(root, task, run, outcome, model=MODEL, tool_set=TOOL_SET):
     """Save the run to .agent/trajectories/<timestamp>.json and return the path.
 
     Holds the request settings, every message and the result. Never the API
@@ -180,8 +188,9 @@ def write_trajectory(root, task, run, outcome, model=MODEL):
     data = {
         "task": task,
         "model": model,
-        "system": SYSTEM_PROMPT,
-        "tools": [TOOL],
+        "system": SYSTEM_PROMPTS[tool_set],
+        "tool_set": tool_set,
+        "tools": definitions(tool_set),
         "messages": run.messages,
         "stop_reason": run.stop_reason or "crashed",  # run_task always sets one when it returns
         "detail": run.detail,

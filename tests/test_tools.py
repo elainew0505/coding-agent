@@ -16,8 +16,17 @@ import sys
 import pytest
 
 from coding_agent.config import DEFAULT_TIMEOUT, MAX_TIMEOUT
+from coding_agent.prompts import SYSTEM_PROMPTS
 from coding_agent.sandbox import CommandResult, SandboxError
-from coding_agent.tools import INPUT_SCHEMA, TOOL, RunCommandInput, run_command
+from coding_agent.tools import (
+    INPUT_SCHEMA,
+    TOOL,
+    TOOL_BASH_ONLY,
+    RunCommandInput,
+    Tools,
+    definitions,
+    run_command,
+)
 
 from fakes import FakeSandbox  # tests/fakes.py
 
@@ -85,13 +94,83 @@ def test_input_schema_agrees_with_the_model():
     assert INPUT_SCHEMA["additionalProperties"] is generated["additionalProperties"] is False
 
 
-def test_tool_definition_shape():
-    assert TOOL["name"] == "run_command"
-    assert TOOL["input_schema"] is INPUT_SCHEMA
-    assert TOOL.get("description", "").strip()
+@pytest.mark.parametrize("tool", [TOOL, TOOL_BASH_ONLY])
+def test_tool_definition_shape(tool):
+    assert tool["name"] == "run_command"
+    assert tool["input_schema"] is INPUT_SCHEMA
+    assert tool.get("description", "").strip()
 
 
 # --- run by hand -------------------------------------------------------------
+
+
+# --- the tool sets and the registry: tools.call(name, input), bound to the sandbox once ---
+
+
+FILE_TOOLS = ("read_file", "write_file", "edit_file")
+
+
+def texts(tool_set):
+    """Everything the model is told about a set before the first message."""
+    return [SYSTEM_PROMPTS[tool_set], *(d.get("description", "") for d in definitions(tool_set))]
+
+
+def test_the_bash_set_is_run_command_alone():
+    assert definitions("bash") == [TOOL_BASH_ONLY]
+
+
+@pytest.mark.parametrize("tool_set", ["bash", "all"])
+def test_no_prompt_or_description_names_a_folder_or_a_git_rule(tool_set):
+    # Those facts differ by mode, so they are in the first message.
+    for text in texts(tool_set):
+        assert "/workspace" not in text and "/testbed" not in text
+        assert "git init" not in text and "git repo" not in text
+
+
+def test_the_bash_sets_texts_name_no_file_tools():
+    for text in texts("bash"):
+        assert not any(name in text for name in FILE_TOOLS)
+
+
+def test_the_all_sets_prompt_and_run_command_point_to_the_file_tools():
+    for text in (SYSTEM_PROMPTS["all"], TOOL.get("description", "")):
+        assert all(name in text for name in FILE_TOOLS)
+
+
+def test_the_all_set_adds_the_three_file_tools():
+    assert [d["name"] for d in definitions("all")] == [
+        "run_command",
+        "read_file",
+        "write_file",
+        "edit_file",
+    ]
+
+
+def test_call_runs_the_named_tool_with_the_bound_sandbox():
+    sb = FakeSandbox(CommandResult(0, "hi\n"))
+    out = Tools(sb, "bash").call("run_command", {"command": "echo hi"})
+    assert sb.commands == [("echo hi", DEFAULT_TIMEOUT)]
+    assert out.content == "exit_code: 0\nhi\n"
+
+
+def test_a_file_tool_runs_in_the_all_set():
+    sb = FakeSandbox(files={"a": b"x\n"})
+    out = Tools(sb, "all").call("read_file", {"path": "a"})
+    assert not out.is_error and "x" in out.content
+
+
+def test_an_unknown_tool_is_an_error_result_not_a_crash():
+    out = Tools(FakeSandbox(), "all").call("nope", {})
+    assert out.is_error
+    assert out.content == "Unknown tool: nope"
+
+
+def test_a_tool_outside_the_set_is_unknown_and_touches_nothing():
+    sb = FakeSandbox(files={"a": b"x\n"})
+    out = Tools(sb, "bash").call("read_file", {"path": "a"})
+    assert out.is_error and out.content == "Unknown tool: read_file"
+    assert sb.reads == []
+
 
 if __name__ == "__main__":
     args = sys.argv[1:]
