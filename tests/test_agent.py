@@ -159,6 +159,40 @@ def test_prints_commands_and_text():
     assert printed == ["Looking.", "$ ls", "a\nb", "Done."]
 
 
+@pytest.mark.parametrize(
+    "name, tool_input, line",
+    [
+        ("read_file", {"path": "a.py"}, "read_file a.py"),
+        ("read_file", {"path": "a.py", "start_line": 10, "end_line": 40}, "read_file a.py:10-40"),
+        ("read_file", {"path": "a.py", "start_line": 10}, "read_file a.py:10-"),
+        ("read_file", {"path": "a.py", "end_line": 40}, "read_file a.py:1-40"),
+        ("write_file", {"path": "a.py", "content": "secret\n"}, "write_file a.py"),
+        ("edit_file", {"path": "a.py", "old_string": "x", "new_string": "y"}, "edit_file a.py"),
+        # Untrusted and not validated yet: still one visible line, never a crash.
+        ("edit_file", {"path": "a\n$ ls\x1b[2K"}, "edit_file a\\n$ ls\\x1b[2K"),
+        ("read_file", {}, "read_file"),
+        ("read_file", {"path": 5, "start_line": "x"}, "read_file 5:x-"),
+        ("read_file", ["a.py"], "read_file"),
+        ("made_up", {"path": "a.py"}, "made_up a.py"),
+    ],
+)
+def test_each_file_tool_call_prints_one_line(name, tool_input, line):
+    printed = []
+    call = reply((name, {}))
+    [block] = call.content
+    assert block.type == "tool_use"
+    block.input = tool_input  # set after, so shapes the SDK wouldn't build get through
+    sandbox = FakeSandbox(files={"a.py": b"x = 1\n"})
+    run = run_task(
+        Run.for_task("t"),
+        FakeModel(call, reply(text="Done."), tool_set="all"),
+        sandbox,
+        out=printed.append,
+    )
+    assert printed[0] == line
+    assert run.stop_reason == "done"
+
+
 # --- the model wrapper -------------------------------------------------------
 
 

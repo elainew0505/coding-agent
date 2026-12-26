@@ -41,7 +41,7 @@ coding-agent --bash-only "Some tests fail. Find the bug and fix it."
 
 - **Model:** Claude Haiku 5.5 (`claude-haiku-5-5`) by default, the cheapest. Pass `--model claude-opus-5-5` for the strongest; it's about 40 times the price, and it retries a safety-classifier refusal on a fallback model, which Haiku can't.
 - **Tools:** Claude gets `run_command` and three file tools (`read_file`, `write_file`, `edit_file`). `--bash-only` gives it `run_command` alone, so you can compare the two.
-- **While it works** you see each command as `$ <command>` with a few lines of output, and Claude's messages.
+- **While it works** you see each command as `$ <command>` and each file tool call as a line like `edit_file src/app.py`, with a few lines of output, and Claude's messages.
 - **At the end** you see a summary of the changed files, then the full diff, then `[a]pply / [d]iscard?`. `a` applies; `d`, Ctrl+C or Ctrl+D discards; anything else asks again. Control characters in the diff (which could hide lines on screen) are shown as escapes like `\x1b`. If the diff no longer applies (you changed the same lines meanwhile), the patch is saved to `.agent/patches/` instead.
 - **Ctrl+C** during the task stops it and still takes you to the review, so partial work isn't lost.
 - **Limits:** 50 model calls, a 60-second default per command (300 at most), and a context backstop. All settings are in [`src/coding_agent/config.py`](src/coding_agent/config.py).

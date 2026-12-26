@@ -102,11 +102,22 @@ def run_task(run, model, sandbox, out=print):
     return _stop(run, "call_cap", f"Hit the cap of {MAX_CALLS} model calls.")
 
 
+def _call_line(name, tool_input):
+    """What the user sees for one call: `$ <command>`, or for a file tool one line
+    such as `read_file src/app.py:10-40` (T6). The input isn't validated yet."""
+    given = tool_input if isinstance(tool_input, dict) else {}
+    if name == "run_command":
+        return f"$ {given.get('command', '')}"
+    line = f"{name} {given.get('path', '')}".rstrip()
+    start, end = given.get("start_line"), given.get("end_line")
+    if start or end:
+        line += f":{start or 1}-{end or ''}"
+    return line.replace("\n", "\\n")  # a newline in a path must not fake a second line
+
+
 def _run_tool(block, tools, out):
     """Run one tool_use block and turn the outcome into a tool_result block."""
-    if block.name == "run_command":
-        command = block.input.get("command", "") if isinstance(block.input, dict) else ""
-        out(visible(f"$ {command}"))
+    out(visible(_call_line(block.name, block.input)))
     result = tools.call(block.name, block.input)
     lines = result.content.splitlines()
     if lines and lines[0].startswith("exit_code:"):
