@@ -1,4 +1,4 @@
-# 0004: `run_command`
+# 0008: `run_command`
 
 - **Status:** accepted. The tool is from the first version; the file tools were added beside it in PR [#11](https://github.com/elainew0505/coding-agent/pull/11)
 - **Rules:** [SPEC.md](../SPEC.md) § The run_command tool, § File tools (T1)

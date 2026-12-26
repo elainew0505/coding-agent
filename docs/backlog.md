@@ -7,7 +7,7 @@ What's done, what's next, and ideas for later. When something is picked up, it g
 | Feature | Note | Where | Date |
 |---|---|---|---|
 | **The first version (MVP):** one task per run in a Docker sandbox; you review the diff | [0001](decisions/0001-sandbox-instead-of-approvals.md), [0002](decisions/0002-copy-in-diff-out.md) | PR #7 | 2026-11-02 |
-| **File tools:** `read_file`, `write_file`, `edit_file`, and `--bash-only` to turn them off | 0004: [read](decisions/0004-read-file.md), [write](decisions/0004-write-file.md), [edit](decisions/0004-edit-file.md), [run_command](decisions/0004-run-command.md) | PR #11 | 2026-12-26 |
+| **File tools:** `read_file`, `write_file`, `edit_file`, and `--bash-only` to turn them off | [0004](decisions/0004-read-file.md), [0006](decisions/0006-write-file.md), [0007](decisions/0007-edit-file.md), [0008](decisions/0008-run-command.md) | PR #11 | 2026-12-26 |
 | **Tidying the repo:** test folders, one note per feature, `docs/`, `file_tools.py` | | PR #12 | 2026-12-26 |
 
 ## Now
@@ -41,4 +41,4 @@ What's done, what's next, and ideas for later. When something is picked up, it g
 | Let Claude undo its changes to one file | It has no git in the workspace, so it can't restore the original. You can only apply or discard the whole diff |
 | Finish a write completely or not at all | An interrupted write can leave a half-written file, but only in the copy |
 | Let `read_file` show images | For screenshots and diagrams; today they're refused as binary |
-| Suggest the closest match when `edit_file` finds none; check syntax after an edit | Left out of [0004](decisions/0004-edit-file.md) until the eval shows how often edits fail |
+| Suggest the closest match when `edit_file` finds none; check syntax after an edit | Left out of [0007](decisions/0007-edit-file.md) until the eval shows how often edits fail |
