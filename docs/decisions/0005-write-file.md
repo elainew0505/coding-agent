@@ -1,4 +1,4 @@
-# 0006: `write_file`
+# 0005: `write_file`
 
 - **Status:** accepted; implemented 2026-12-26 in PR [#11](https://github.com/elainew0505/coding-agent/pull/11)
 - **Rules:** [SPEC.md](../SPEC.md) § File tools (T4)

@@ -4,7 +4,7 @@ A coding agent written in Python: a CLI that takes a task, calls Claude through 
 
 ## Where things stand
 
-Phase 0 (MVP) is done (PR #7). The file tools are done (PR #11). `docs/backlog.md` says what is in progress and what comes next; the eval (Phase 1: `docs/SPEC-Phase1.md`, planned in `docs/decisions/0005-eval.md`) follows skills and subagents. `docs/SPEC.md` holds what the agent does today and its accepted limitations (§ Review and apply); code, tests and skills call it `SPEC.md`. Not obvious from the code:
+Phase 0 (MVP) is done (PR #7). The file tools are done (PR #11). `docs/backlog.md` says what is in progress and what comes next; the eval (Phase 1: `docs/SPEC-Phase1.md`, planned in `docs/decisions/0008-eval.md`) follows skills and subagents. `docs/SPEC.md` holds what the agent does today and its accepted limitations (§ Review and apply); code, tests and skills call it `SPEC.md`. Not obvious from the code:
 
 - `run_task` takes a `Run` that `main()` holds, so a crash still saves the history.
 - Print anything from the model or sandbox through `visible()`, so escape codes can't hide lines of the diff.

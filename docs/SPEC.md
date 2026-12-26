@@ -7,7 +7,7 @@ This file describes what the agent does today. The rules have IDs (S1, L1, T1...
 The design follows [mini-swe-agent](https://github.com/SWE-agent/mini-swe-agent): one task per run, a fresh shell for every command, and a plain list of messages saved at the end as a trajectory. Two things differ:
 
 - **Native tool calling.** Claude calls tools through the API instead of writing a bash block that the harness parses out of its text. Malformed output is impossible, and a task ends when Claude stops calling tools, so no completion marker is needed. We don't use the Anthropic-defined `bash` tool, because its contract is a persistent shell session.
-- **File tools.** Reading and editing files have their own tools, so Claude doesn't have to get `sed` and heredoc quoting right for every edit ([0008](decisions/0008-run-command.md)). `--bash-only` turns them off, so the eval can compare the two.
+- **File tools.** Reading and editing files have their own tools, so Claude doesn't have to get `sed` and heredoc quoting right for every edit ([0007](decisions/0007-run-command.md)). `--bash-only` turns them off, so the eval can compare the two.
 
 ## Scope
 
@@ -125,7 +125,7 @@ Known limitation: PID 1 is `sleep`, which never reaps orphaned processes, so kil
 
 ## File tools
 
-Three tools for reading and editing files, next to `run_command` (reasons: [read](decisions/0004-read-file.md), [write](decisions/0006-write-file.md), [edit](decisions/0007-edit-file.md)). Each one runs inside the container through `docker exec` with an argument list, like `run_command`; the file's bytes pass through the host process's memory, but nothing is written to or read from your disk. Each has a pydantic input model and a hand-written `input_schema`, checked against each other by a unit test.
+Three tools for reading and editing files, next to `run_command` (reasons: [read](decisions/0004-read-file.md), [write](decisions/0005-write-file.md), [edit](decisions/0006-edit-file.md)). Each one runs inside the container through `docker exec` with an argument list, like `run_command`; the file's bytes pass through the host process's memory, but nothing is written to or read from your disk. Each has a pydantic input model and a hand-written `input_schema`, checked against each other by a unit test.
 
 ### T1: Tool sets
 

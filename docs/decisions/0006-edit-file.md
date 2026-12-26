@@ -1,4 +1,4 @@
-# 0007: `edit_file`
+# 0006: `edit_file`
 
 - **Status:** accepted; implemented 2026-12-26 in PR [#11](https://github.com/elainew0505/coding-agent/pull/11)
 - **Rules:** [SPEC.md](../SPEC.md) § File tools (T5)
