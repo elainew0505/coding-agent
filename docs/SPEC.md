@@ -148,6 +148,7 @@ Input: `{path, start_line?, end_line?}`. Returns the lines with their numbers, l
 - **Footer:** gives the lines shown, the total, and the `start_line` to continue from.
 - **A longer file:** the footer (or the error for a `start_line` past the cut) says only the first 1,000,000 bytes can be read, and to use `run_command` for later lines, e.g. `sed -n '50000,50100p' <path>`.
 - **A binary file** (a NUL byte in its first 8,000 bytes) is an error.
+- **Line numbers:** the descriptions of `read_file` and `edit_file` say the line number and tab before each line are not part of the file.
 
 ### T4: `write_file`
 
@@ -160,7 +161,7 @@ Input: `{path, content}`. Writes the whole file, creating it and any missing fol
 
 Input: `{path, old_string, new_string, replace_all?}`. Replaces `old_string`, which must appear exactly once, or at least once with `replace_all`.
 
-Matching is exact, and line endings are never converted. The replace happens in host memory, and the file is written back as in T4.
+Matching is exact: line endings are never converted, and a line number copied from `read_file` is not stripped. The replace happens in host memory, and the file is written back as in T4.
 
 **On success** it returns:
 

@@ -83,6 +83,8 @@ RUN_COMMAND_DESCRIPTIONS = {
 READ_FILE_DESCRIPTION = f"""\
 Read a text file and get its lines back, each with its line number.
 
+- The line number and tab before each line are not part of the file: leave them \
+out of edit_file's `old_string`.
 - `path` is relative to the working folder, or absolute.
 - `start_line` and `end_line` (1-based, inclusive) read part of a file. The \
 result ends with a footer that gives the lines shown and the `start_line` to \
@@ -111,6 +113,8 @@ use write_file to create one.
 - `old_string` must match the file exactly, including whitespace and \
 indentation, and must appear once. If it appears more than once, add \
 surrounding lines to make it unique, or set `replace_all` to change every one.
+- The line number and tab that read_file shows before each line are not part of \
+the file: leave them out of `old_string` and `new_string`.
 - The result shows the edited lines with {EDIT_CONTEXT_LINES} lines of context on each side, \
 numbered.
 - A file over {FILE_MAX_BYTES:,} bytes, or one that isn't UTF-8, can't be edited: \

@@ -648,6 +648,15 @@ def test_edit_file_tool_definition_shape():
     assert "/workspace" not in description  # mode-neutral: the folder is in the first message
 
 
+@pytest.mark.parametrize("tool", [READ_FILE_TOOL, EDIT_FILE_TOOL], ids=lambda t: t["name"])
+def test_claude_is_warned_that_line_numbers_are_not_part_of_the_file(tool):
+    # edit_file doesn't strip a copied number, so both descriptions have to warn about it.
+    description = tool.get("description", "")
+    assert "line number and tab" in description
+    assert "not part of the file" in description
+    assert "`old_string`" in description
+
+
 # --- run by hand -----------------------------------------------------------------
 
 if __name__ == "__main__":

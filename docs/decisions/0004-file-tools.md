@@ -35,6 +35,8 @@ Option 3, as specified in `SPEC.md` § File tools (T1–T6):
 | What does `edit_file` return? | The edited lines with 3 lines of context each side | Claude can spot a wrong place or bad indentation without a second read, and it stays cheap |
 | What if `old_string` appears more than once? | An error with the line numbers of the first 10 matches | "More than one match" alone makes Claude guess which one it meant |
 | What if a file is too big, binary or not UTF-8? | An error that says what to do with `run_command` instead | The file tools never leave Claude stuck where bash would work |
+| What if a file is too long to show at once? | Show the first part, and end with the lines shown and where to continue | Claude gets something useful from the first call. The CodeCrafters agent refuses instead, because a cut result can pass for the whole file; the closing line answers that. Check in the eval's trajectories that Claude doesn't overlook it |
+| What if Claude copies `read_file`'s line numbers into an edit? | Both descriptions warn that they aren't part of the file; `edit_file` doesn't strip them | Stripping is a guess that could damage real text starting with a number and a tab. Added after comparing with the CodeCrafters agent |
 | Is the write limit in characters or bytes? | Bytes, after UTF-8 encoding | Bytes are what is actually written |
 | How does the loop find the right tool? | `tools.call(name, input)`, on a registry per tool set, bound to the sandbox once | No if-chain in the loop, and a tool outside the set is refused |
 | Where do the facts about `/workspace` and git go? | In the first message, not the system prompt | The eval can use the same prompts with its own first message |
