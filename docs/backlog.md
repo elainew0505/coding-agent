@@ -7,7 +7,7 @@ What's done, what's next, and ideas for later. When something is picked up, it g
 | Feature | Note | Where | Date |
 |---|---|---|---|
 | **The first version (MVP):** one task per run in a Docker sandbox; you review the diff | [0001](decisions/0001-sandbox-instead-of-approvals.md), [0002](decisions/0002-copy-in-diff-out.md) | PR #7 | 2026-11-02 |
-| **File tools:** `read_file`, `write_file`, `edit_file`, and `--bash-only` to turn them off | [0004](decisions/0004-file-tools.md) | PR #11 | 2026-12-26 |
+| **File tools:** `read_file`, `write_file`, `edit_file`, and `--bash-only` to turn them off | 0004: [read](decisions/0004-read-file.md), [write](decisions/0004-write-file.md), [edit](decisions/0004-edit-file.md), [run_command](decisions/0004-run-command.md) | PR #11 | 2026-12-26 |
 | **Tidying the repo:** test folders, one note per feature, `docs/`, `file_tools.py` | | PR #12 | 2026-12-26 |
 
 ## Now
@@ -34,11 +34,11 @@ What's done, what's next, and ideas for later. When something is picked up, it g
 | Follow-up tasks in one session, todo lists, project instruction files, history summaries | Phase 2 |
 | Branch and commit on your repo, network access per command, auto-approve rules | Phase 3 |
 | MCP, session resume, a full-screen terminal interface | Phase 4 |
-| A bigger limit for `read_file` than 10,000 characters | Fewer calls on medium-sized files, but the context fills faster. The eval should pick the number ([0004](decisions/0004-file-tools.md)) |
+| A bigger limit for `read_file` than 10,000 characters | Fewer calls on medium-sized files, but the context fills faster. The eval should pick the number ([0004](decisions/0004-read-file.md)) |
 | Make the limit of 50 model calls an option, like `--max-turns` in the CodeCrafters agent | Long tasks may need more, and a cheap trial fewer |
 | Save long command output to a file in the container, so Claude can read the middle | Today the middle is lost, and Claude has to run the command again |
 | Refuse to edit or replace a file Claude hasn't read, or that changed since | Stops Claude overwriting something it never saw. Needs memory between tool calls. A smaller step: `write_file` says whether it created or replaced the file |
 | Let Claude undo its changes to one file | It has no git in the workspace, so it can't restore the original. You can only apply or discard the whole diff |
 | Finish a write completely or not at all | An interrupted write can leave a half-written file, but only in the copy |
 | Let `read_file` show images | For screenshots and diagrams; today they're refused as binary |
-| Suggest the closest match when `edit_file` finds none; check syntax after an edit | Left out of [0004](decisions/0004-file-tools.md) until the eval shows how often edits fail |
+| Suggest the closest match when `edit_file` finds none; check syntax after an edit | Left out of [0004](decisions/0004-edit-file.md) until the eval shows how often edits fail |
