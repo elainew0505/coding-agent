@@ -654,7 +654,8 @@ def test_claude_is_warned_that_line_numbers_are_not_part_of_the_file(tool):
     description = tool.get("description", "")
     assert "line number and tab" in description
     assert "not part of the file" in description
-    assert "`old_string`" in description
+    # In old_string a copied number fails the edit; in new_string it ends up in the file.
+    assert "`old_string` and `new_string`" in description
 
 
 # --- run by hand -----------------------------------------------------------------

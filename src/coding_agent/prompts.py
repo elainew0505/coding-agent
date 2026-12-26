@@ -83,12 +83,12 @@ RUN_COMMAND_DESCRIPTIONS = {
 READ_FILE_DESCRIPTION = f"""\
 Read a text file and get its lines back, each with its line number.
 
-- The line number and tab before each line are not part of the file: leave them \
-out of edit_file's `old_string`.
 - `path` is relative to the working folder, or absolute.
 - `start_line` and `end_line` (1-based, inclusive) read part of a file. The \
 result ends with a footer that gives the lines shown and the `start_line` to \
 continue from.
+- The line number and tab before each line are not part of the file: leave them \
+out of edit_file's `old_string` and `new_string`.
 - A result stops at {FILE_OUTPUT_CHARS:,} characters, and a line at \
 {FILE_LINE_CHARS:,}.
 - Only the first {FILE_MAX_BYTES:,} bytes of a file can be read: use run_command \

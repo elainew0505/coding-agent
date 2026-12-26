@@ -8,14 +8,16 @@ What's done, what's next, and ideas for later. When something is picked up, it g
 |---|---|---|---|
 | **The first version (MVP):** one task per run in a Docker sandbox; you review the diff | [0001](decisions/0001-sandbox-instead-of-approvals.md), [0002](decisions/0002-copy-in-diff-out.md) | PR #7 | 2026-11-02 |
 | **File tools:** `read_file`, `write_file`, `edit_file`, and `--bash-only` to turn them off | [0004](decisions/0004-file-tools.md) | PR #11 | 2026-12-26 |
+| **Tidying the repo:** test folders, one note per feature, `docs/`, `file_tools.py` | | PR #12 | 2026-12-26 |
 
 ## Now
 
-**Tidying the repo**, with no change in what the agent does:
+**Comparing each tool with the CodeCrafters agent**, one at a time, and fixing what's worth fixing:
 
-- [x] Tests: unit tests in `tests/`, tests that start a container in `tests/e2e/`
-- [x] Notes: one note per feature, this backlog, and every document in `docs/`
-- [x] Code: the file tools have their own module, `file_tools.py`
+- [x] `read_file`: warn that line numbers aren't part of the file
+- [ ] `write_file`
+- [ ] `edit_file`
+- [ ] `run_command`
 
 ## Next
 
@@ -32,4 +34,5 @@ What's done, what's next, and ideas for later. When something is picked up, it g
 | Follow-up tasks in one session, todo lists, project instruction files, history summaries | Phase 2 |
 | Branch and commit on your repo, network access per command, auto-approve rules | Phase 3 |
 | MCP, session resume, a full-screen terminal interface | Phase 4 |
+| A bigger limit for `read_file` than 10,000 characters | Fewer calls on medium-sized files, but the context fills faster. The eval should pick the number ([0004](decisions/0004-file-tools.md)) |
 | Suggest the closest match when `edit_file` finds none; check syntax after an edit | Left out of [0004](decisions/0004-file-tools.md) until the eval shows how often edits fail |
