@@ -14,8 +14,8 @@ from datetime import datetime
 
 import anthropic
 
-from coding_agent.config import CONTEXT_THRESHOLD, MAX_CALLS, MODEL
-from coding_agent.prompts import SYSTEM_PROMPT
+from coding_agent.config import CONTEXT_THRESHOLD, MAX_CALLS, MODEL, TOOL_SET
+from coding_agent.prompts import SYSTEM_PROMPTS, first_message
 from coding_agent.sandbox import apply_patch
 from coding_agent.tools import Tools, definitions
 
@@ -44,7 +44,7 @@ class Run:
 
     @classmethod
     def for_task(cls, task):
-        return cls(messages=[{"role": "user", "content": task}])
+        return cls(messages=[{"role": "user", "content": first_message(task)}])
 
 
 def input_tokens(usage):
@@ -166,7 +166,7 @@ def review(diff, root, ask=None, out=print):
 # --- trajectory (§ Trajectory) -----------------------------------------------
 
 
-def write_trajectory(root, task, run, outcome, model=MODEL, tool_set="bash"):
+def write_trajectory(root, task, run, outcome, model=MODEL, tool_set=TOOL_SET):
     """Save the run to .agent/trajectories/<timestamp>.json and return the path.
 
     Holds the request settings, every message and the result. Never the API
@@ -177,7 +177,7 @@ def write_trajectory(root, task, run, outcome, model=MODEL, tool_set="bash"):
     data = {
         "task": task,
         "model": model,
-        "system": SYSTEM_PROMPT,
+        "system": SYSTEM_PROMPTS[tool_set],
         "tool_set": tool_set,
         "tools": definitions(tool_set),
         "messages": run.messages,

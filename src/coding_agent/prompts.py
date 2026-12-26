@@ -1,6 +1,7 @@
 """
-prompts.py - the fixed text sent to the model. Never changes between requests,
-so prompt caching keeps hitting (CLAUDE.md § Claude API conventions).
+prompts.py - the text sent to the model. The system prompts and tool descriptions
+never change between requests, so prompt caching keeps hitting (CLAUDE.md § Claude
+API conventions); what differs by mode or task goes in the first message.
 """
 
 from coding_agent.config import (
@@ -10,32 +11,72 @@ from coding_agent.config import (
     FILE_MAX_WRITE_BYTES,
     FILE_OUTPUT_CHARS,
 )
+from coding_agent.sandbox import WORKDIR
 
-# SPEC.md § System prompt.
-SYSTEM_PROMPT = """\
-You are a coding agent working on a copy of the user's repo at /workspace. \
-You have one tool, run_command, and no network.
+# SPEC.md § System prompt: one per tool set (T1). They name no folder and say
+# nothing about git or who checks the work: first_message() does, because those
+# facts differ by mode and these texts are shared by every mode.
+_SYSTEM_PROMPT = """\
+You are a coding agent working on a repo inside a container with no network. \
+{tools}
 
-- Explore before editing: read the relevant files with ls, cat and grep.
+- Explore before editing: {explore}.
 - After a change, run the repo's tests if it has them.
-- When you finish, the user reviews a diff of every change you made, so keep \
-changes focused on the task.
 - End with a short summary of what you changed and how you checked it.\
 """
 
-# What the model is told about run_command (SPEC.md § The run_command tool).
-TOOL_DESCRIPTION = """\
-Run one bash command in /workspace, a copy of the user's repo, and get back its \
-exit code and combined stdout and stderr.
+SYSTEM_PROMPTS = {
+    "bash": _SYSTEM_PROMPT.format(
+        tools="You have one tool, run_command.",
+        explore="read the relevant files with ls, cat and grep",
+    ),
+    "all": _SYSTEM_PROMPT.format(
+        tools="Read and edit files with read_file, write_file and edit_file, and use "
+        "run_command for everything else.",
+        explore="find the relevant files with ls and grep, and read them with read_file",
+    ),
+}
 
-- Each call starts a fresh shell in /workspace: `cd` and variables don't carry \
-over, so chain steps with `&&`.
-- There is no network: `pip install`, `curl` and `git clone` won't work.
-- Edit files with heredocs (`cat <<'EOF' > file`), `sed -i` or a short Python script.
-- /workspace is not a git repo and must not become one: don't run `git init` \
+
+def first_message(task):
+    """The first user message of a `coding-agent` run: the facts of this mode,
+    then the task as typed (SPEC.md § First message)."""
+    return f"""\
+The repo is a copy of the user's repo at {WORKDIR}, your working folder.
+
+- {WORKDIR} is not a git repo and must not become one: don't run `git init` \
 anywhere in it. The harness tracks your changes itself.
+- When you finish, the user reviews a diff of every change you made, so keep \
+changes focused on the task.
+
+The task:
+
+{task}"""
+
+
+# What the model is told about run_command (SPEC.md § The run_command tool), one per tool set.
+_RUN_COMMAND_DESCRIPTION = """\
+Run one bash command in the working folder and get back its exit code and \
+combined stdout and stderr.
+
+- Each call starts a fresh shell in the working folder: `cd` and variables \
+don't carry over, so chain steps with `&&`.
+- There is no network: `pip install`, `curl` and `git clone` won't work.
+- {editing}
 - Long output is cut to its first and last 5,000 characters.\
 """
+
+RUN_COMMAND_DESCRIPTIONS = {
+    "bash": _RUN_COMMAND_DESCRIPTION.format(
+        editing="Edit files with heredocs (`cat <<'EOF' > file`), `sed -i` or a short "
+        "Python script."
+    ),
+    "all": _RUN_COMMAND_DESCRIPTION.format(
+        editing="To read and edit files, use read_file, write_file and edit_file. Use this "
+        "tool for everything else: searching (`grep`, `find`), tests, scripts, git and "
+        "package tools."
+    ),
+}
 
 # What the model is told about read_file (SPEC.md T3). It names no folder: the
 # working folder comes in the first message, so the text is the same in every mode.

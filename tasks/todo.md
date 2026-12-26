@@ -68,7 +68,7 @@ Spec: `SPEC.md` § File tools (T1–T6), [0004](../docs/decisions/0004-file-tool
 **Description:** Two tool sets (T1): `all` (default: `run_command` with a description pointing at the file tools, plus the three file tools and the matching system prompt) and `bash` (`run_command` alone). Both sets' system prompts and descriptions name no folder and no git rule: those facts move to the first user message (`SPEC.md` § First message), so the eval can reuse the same texts. `Model` takes the tool set; a registry in `tools.py` holds each tool's definition and handler per set and is bound to the sandbox once, so the loop calls `tools.call(name, tool_input)` instead of naming each handler (handlers keep their `(tool_input, sandbox)` signature, and every `docker exec` argv stays in `sandbox.py`); the loop prints one line per call (T6); `coding-agent --bash-only` picks `bash`; the trajectory records the set's name, system prompt and tools. README and CLAUDE.md mention the flag.
 
 **Acceptance criteria:**
-- [ ] `--bash-only` sends `[run_command]` alone; no system prompt or tool description names `/workspace`, and the first message does (unit)
+- [x] `--bash-only` sends `[run_command]` alone; no system prompt or tool description names `/workspace`, and the first message does (unit)
 - [ ] With the default set, a fake model's `edit_file` call fixes the toy bug end to end and the diff applies (docker)
 - [ ] An unknown tool name, or a tool outside the run's set (e.g. `read_file` under `--bash-only`), gets an `is_error` result, never a crash
 

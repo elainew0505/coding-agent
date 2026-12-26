@@ -16,10 +16,12 @@ import sys
 import pytest
 
 from coding_agent.config import DEFAULT_TIMEOUT, MAX_TIMEOUT
+from coding_agent.prompts import SYSTEM_PROMPTS
 from coding_agent.sandbox import CommandResult, SandboxError
 from coding_agent.tools import (
     INPUT_SCHEMA,
     TOOL,
+    TOOL_BASH_ONLY,
     RunCommandInput,
     Tools,
     definitions,
@@ -92,10 +94,11 @@ def test_input_schema_agrees_with_the_model():
     assert INPUT_SCHEMA["additionalProperties"] is generated["additionalProperties"] is False
 
 
-def test_tool_definition_shape():
-    assert TOOL["name"] == "run_command"
-    assert TOOL["input_schema"] is INPUT_SCHEMA
-    assert TOOL.get("description", "").strip()
+@pytest.mark.parametrize("tool", [TOOL, TOOL_BASH_ONLY])
+def test_tool_definition_shape(tool):
+    assert tool["name"] == "run_command"
+    assert tool["input_schema"] is INPUT_SCHEMA
+    assert tool.get("description", "").strip()
 
 
 # --- run by hand -------------------------------------------------------------
@@ -104,8 +107,34 @@ def test_tool_definition_shape():
 # --- the tool sets and the registry: tools.call(name, input), bound to the sandbox once ---
 
 
+FILE_TOOLS = ("read_file", "write_file", "edit_file")
+
+
+def texts(tool_set):
+    """Everything the model is told about a set before the first message."""
+    return [SYSTEM_PROMPTS[tool_set], *(d.get("description", "") for d in definitions(tool_set))]
+
+
 def test_the_bash_set_is_run_command_alone():
-    assert definitions("bash") == [TOOL]
+    assert definitions("bash") == [TOOL_BASH_ONLY]
+
+
+@pytest.mark.parametrize("tool_set", ["bash", "all"])
+def test_no_prompt_or_description_names_a_folder_or_a_git_rule(tool_set):
+    # Those facts differ by mode, so they are in the first message.
+    for text in texts(tool_set):
+        assert "/workspace" not in text and "/testbed" not in text
+        assert "git init" not in text and "git repo" not in text
+
+
+def test_the_bash_sets_texts_name_no_file_tools():
+    for text in texts("bash"):
+        assert not any(name in text for name in FILE_TOOLS)
+
+
+def test_the_all_sets_prompt_and_run_command_point_to_the_file_tools():
+    for text in (SYSTEM_PROMPTS["all"], TOOL.get("description", "")):
+        assert all(name in text for name in FILE_TOOLS)
 
 
 def test_the_all_set_adds_the_three_file_tools():

@@ -40,7 +40,7 @@ from coding_agent.config import (
 from coding_agent.prompts import (
     EDIT_FILE_DESCRIPTION,
     READ_FILE_DESCRIPTION,
-    TOOL_DESCRIPTION,
+    RUN_COMMAND_DESCRIPTIONS,
     WRITE_FILE_DESCRIPTION,
 )
 from coding_agent.sandbox import Sandbox, SandboxError
@@ -85,9 +85,11 @@ INPUT_SCHEMA = {
 
 TOOL: BetaToolParam = {
     "name": "run_command",
-    "description": TOOL_DESCRIPTION,
+    "description": RUN_COMMAND_DESCRIPTIONS["all"],
     "input_schema": INPUT_SCHEMA,
 }
+# The same tool for --bash-only: its description names no file tools (T1).
+TOOL_BASH_ONLY: BetaToolParam = {**TOOL, "description": RUN_COMMAND_DESCRIPTIONS["bash"]}
 
 
 @dataclass
@@ -551,11 +553,10 @@ def edit_file(tool_input, sandbox):
 
 
 # Each set maps a tool's name to (its definition for the API, its handler).
-_RUN_COMMAND = (TOOL, run_command)
 TOOL_SETS = {
-    "bash": {"run_command": _RUN_COMMAND},
+    "bash": {"run_command": (TOOL_BASH_ONLY, run_command)},
     "all": {
-        "run_command": _RUN_COMMAND,
+        "run_command": (TOOL, run_command),
         "read_file": (READ_FILE_TOOL, read_file),
         "write_file": (WRITE_FILE_TOOL, write_file),
         "edit_file": (EDIT_FILE_TOOL, edit_file),

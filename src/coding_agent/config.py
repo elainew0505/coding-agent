@@ -10,6 +10,7 @@ MODEL = "claude-haiku-5-5"  # the cheapest; pass --model claude-opus-5-5 for the
 EFFORT = "medium"  # output_config.effort; set explicitly on every request
 MAX_TOKENS = 64_000  # per reply; needs streaming (L1)
 MAX_RETRIES = 3  # SDK retries on API errors (its default is 2)
+TOOL_SET = "all"  # run_command and the file tools; "bash" (--bash-only) is run_command alone
 
 # --- loop limits (L4, L5) ----------------------------------------------------
 MAX_CALLS = 50  # model calls per run

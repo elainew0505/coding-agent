@@ -20,9 +20,9 @@ import pytest
 from coding_agent.agent import Run, run_task
 from coding_agent.config import CONTEXT_THRESHOLD, MAX_CALLS
 from coding_agent.model import FALLBACK_BETA, FALLBACK_MODELS, Model
-from coding_agent.prompts import SYSTEM_PROMPT
+from coding_agent.prompts import SYSTEM_PROMPTS
 from coding_agent.sandbox import CommandResult
-from coding_agent.tools import TOOL, definitions
+from coding_agent.tools import TOOL_BASH_ONLY, definitions
 
 from fakes import FakeClient, FakeModel, FakeSandbox, reply
 
@@ -50,6 +50,14 @@ def test_runs_tools_then_finishes():
     assert run.messages[2]["role"] == "user"
     assert [r["tool_use_id"] for r in results] == [b.id for b in run.messages[1]["content"]]
     assert all(r["content"] == "exit_code: 0\nok\n" and not r["is_error"] for r in results)
+
+
+def test_the_first_message_holds_the_facts_of_this_mode_then_the_task():
+    [message] = Run.for_task("fix the bug").messages
+    assert message["role"] == "user"
+    assert "/workspace" in message["content"]
+    assert "git init" in message["content"]
+    assert message["content"].endswith("\n\nfix the bug")  # the task, exactly as typed
 
 
 def test_history_is_append_only():
@@ -173,11 +181,20 @@ def test_a_tool_outside_the_runs_set_is_an_error_result_and_the_run_goes_on():
 
 def test_the_model_sends_the_tools_of_its_set():
     client = FakeClient(reply("ls"), reply("ls"))
+    Model(tool_set="bash", client=client).query([{"role": "user", "content": "a"}])
     Model(client=client).query([{"role": "user", "content": "a"}])
+    bash, everything = client.requests
+    assert bash["tools"] == definitions("bash") == [TOOL_BASH_ONLY]
+    assert everything["tools"] == definitions("all")  # the default
+
+
+def test_the_model_sends_the_system_prompt_of_its_set():
+    client = FakeClient(reply("ls"), reply("ls"))
+    Model(tool_set="bash", client=client).query([{"role": "user", "content": "a"}])
     Model(tool_set="all", client=client).query([{"role": "user", "content": "a"}])
     bash, everything = client.requests
-    assert bash["tools"] == definitions("bash") == [TOOL]
-    assert everything["tools"] == definitions("all")
+    assert bash["system"] == SYSTEM_PROMPTS["bash"]
+    assert everything["system"] == SYSTEM_PROMPTS["all"]
 
 
 def test_every_request_has_the_same_system_and_tools():
@@ -186,8 +203,8 @@ def test_every_request_has_the_same_system_and_tools():
     model.query([{"role": "user", "content": "a"}])
     model.query([{"role": "user", "content": "b"}])
     first, second = client.requests
-    assert first["system"] == second["system"] == SYSTEM_PROMPT
-    assert first["tools"] == second["tools"] == [TOOL]
+    assert first["system"] == second["system"] == SYSTEM_PROMPTS["all"]
+    assert first["tools"] == second["tools"] == definitions("all")
 
 
 def test_default_model_is_haiku_without_a_fallback():

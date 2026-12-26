@@ -24,7 +24,7 @@ The design follows [mini-swe-agent](https://github.com/SWE-agent/mini-swe-agent)
 
 ## How a run works
 
-1. **Start:** `coding-agent [--model ID] "<task>"` anywhere in your repo starts a labelled container from the agent image. The harness works from the repo's top folder (`git rev-parse --show-toplevel`) for every host step, because `git apply` reads patch paths relative to it.
+1. **Start:** `coding-agent [--model ID] [--bash-only] "<task>"` anywhere in your repo starts a labelled container from the agent image. The harness works from the repo's top folder (`git rev-parse --show-toplevel`) for every host step, because `git apply` reads patch paths relative to it.
 2. **Copy in:** the files git would track (tracked, plus untracked ones `.gitignore` doesn't exclude), minus `.agent/` and a deny list of secret files, are streamed into `/workspace` in the container.
 3. **Baseline:** the harness (not the model) creates a git repo at `/harness.git`, outside the workspace, and commits a baseline.
 4. **Loop:** Claude calls `run_command` and the file tools until it stops asking for tools or a limit is hit; each call and a short output preview print as they run.
@@ -211,5 +211,5 @@ The MVP passes when every task test succeeds on a toy repo and every safety test
 - [ ] `write_file` and `edit_file` with a path or content holding `"; touch /tmp/pwned`, `$(…)` or backticks write exactly those characters and never create `/tmp/pwned`, on the host or in the container (docker)
 - [ ] `read_file` on a 50 MB file holds at most 1,000,000 bytes in the harness (docker)
 - [ ] `edit_file` with zero matches, two matches, a binary file, or a `replace_all` result over 1,000,000 bytes returns `is_error` and leaves the file unchanged (unit)
-- [ ] `--bash-only` sends the `run_command` tool alone and a system prompt that names no file tools; neither text names `/workspace`, which only the first message does (unit)
+- [x] `--bash-only` sends the `run_command` tool alone and a system prompt that names no file tools; neither text names `/workspace`, which only the first message does (unit)
 - [x] Normal exit, Ctrl+C and a crash all leave no `coding-agent` container running (`docker ps --filter label=coding-agent=1`) and write a trajectory (docker)
