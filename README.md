@@ -1,5 +1,7 @@
 # coding-agent
 
+[![Checks](https://github.com/elainew0505/coding-agent/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/elainew0505/coding-agent/actions/workflows/checks.yml)
+
 A minimal coding agent, modelled on [mini-swe-agent](https://github.com/SWE-agent/mini-swe-agent). You give it one task. Claude works on a **copy** of your repo inside a locked-down Docker container, using a bash command and three file tools (read, write, edit). When it's done you see the diff, and nothing touches your repo unless you choose to apply it.
 
 How it works in detail, why it's built this way and what comes next are in [docs/](docs/README.md).
@@ -77,6 +79,8 @@ uv run pytest --ignore tests/e2e  # unit tests only: about a second, no Docker
 uv run ruff check . && uv run ruff format .
 uv run pyright
 ```
+
+GitHub runs all of these on every pull request ([`checks.yml`](.github/workflows/checks.yml)).
 
 Docker tests are in `tests/e2e/`. They are skipped (with the reason) if Docker isn't running or the image isn't built. Every test file can also be run by hand, e.g. `uv run python tests/e2e/test_sandbox_e2e.py network ctrl` (only tests whose names match) or `--list`.
 
