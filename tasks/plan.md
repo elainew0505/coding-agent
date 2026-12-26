@@ -46,7 +46,7 @@ MVP behind Setup/Finish seams (no behaviour change)
 
 - [x] Task FT1: `read_file` and `write_file`, with the sandbox methods they need
 - [x] Task FT2: `edit_file`
-- [ ] Task FT3: Tool sets and `--bash-only`
+- [x] Task FT3: Tool sets and `--bash-only`
 
 ### Checkpoint FT
 - [ ] The File tools acceptance tests in `SPEC.md` are checked off

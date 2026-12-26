@@ -31,6 +31,8 @@ from fakes import FakeModel, reply
 
 FIXED = "def add(a, b):\n    return a + b\n"
 BROKEN = "def add(a, b):\n    return a - b\n"
+BUGGY_LINE = "return list(range(start, end))"  # the toy repo's planted off-by-one
+FIXED_LINE = "return list(range(start, end + 1))"
 
 
 def fix_patch(repo):
@@ -251,6 +253,33 @@ def test_end_to_end_with_a_scripted_model(image, repo, monkeypatch):
     data = only_trajectory(repo)
     assert (data["stop_reason"], data["outcome"]) == ("done", "applied")
     assert data["model"] == "claude-haiku-5-5"  # the default
+    assert no_containers_left()
+
+
+def test_the_file_tools_fix_the_toy_bug_end_to_end(image, toy_repo, monkeypatch, capsys):
+    """The default tool set on the real toy repo: read, edit, run its tests, apply (T1, T5)."""
+    monkeypatch.chdir(toy_repo)
+    monkeypatch.setattr("builtins.input", answering("a"))
+    path = "calc/ranges.py"
+    before = (toy_repo / path).read_text()
+    edit = {"path": path, "old_string": BUGGY_LINE, "new_string": FIXED_LINE}
+    model = FakeModel(
+        reply(("read_file", {"path": path})),
+        reply(("edit_file", edit)),
+        reply("python -m pytest -q"),
+        reply(text="Fixed the off-by-one."),
+        tool_set="all",
+    )
+
+    assert main(["fix the failing test"], model=model, image=image) == 0
+
+    assert (toy_repo / path).read_text() == before.replace(BUGGY_LINE, FIXED_LINE) != before
+    data = only_trajectory(toy_repo)
+    assert (data["stop_reason"], data["outcome"]) == ("done", "applied")
+    results = [m["content"][0] for m in data["messages"][2::2]]
+    assert not any(r["is_error"] for r in results)
+    assert results[2]["content"].startswith("exit_code: 0")  # the repo's tests now pass
+    assert f"edit_file {path}\n" in capsys.readouterr().out
     assert no_containers_left()
 
 

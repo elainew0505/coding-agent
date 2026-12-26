@@ -69,13 +69,13 @@ Spec: `SPEC.md` § File tools (T1–T6), [0004](../docs/decisions/0004-file-tool
 
 **Acceptance criteria:**
 - [x] `--bash-only` sends `[run_command]` alone; no system prompt or tool description names `/workspace`, and the first message does (unit)
-- [ ] With the default set, a fake model's `edit_file` call fixes the toy bug end to end and the diff applies (docker)
-- [ ] An unknown tool name, or a tool outside the run's set (e.g. `read_file` under `--bash-only`), gets an `is_error` result, never a crash
+- [x] With the default set, a fake model's `edit_file` call fixes the toy bug end to end and the diff applies (docker)
+- [x] An unknown tool name, or a tool outside the run's set (e.g. `read_file` under `--bash-only`), gets an `is_error` result, never a crash
 
 **Verification:**
-- [ ] Tests pass: `uv run pytest` (Docker running)
-- [ ] All checks pass
-- [ ] Manual check: the user runs `coding-agent` once with and once without `--bash-only` on `../toy-repo`
+- [x] Tests pass: `uv run pytest` (Docker running)
+- [x] All checks pass
+- [x] Manual check: the user runs `coding-agent` once with and once without `--bash-only` on `../toy-repo`
 
 **Dependencies:** FT2
 
