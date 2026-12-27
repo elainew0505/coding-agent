@@ -209,7 +209,7 @@ Known limitations, accepted for now (none can change your repo without the revie
 ## Output
 
 - Print each command as `$ <command>` and each file tool call as one line (T6), with the first 5 lines of its output, and Claude's text when a reply arrives (text isn't streamed token by token: on Opus 5.5 the notes between tool calls come back as hidden thinking, so there would be little to show)
-- At the end, print the stop reason and token usage (input and output)
+- At the end, print one line with the stop reason, model calls, time, estimated cost and token usage (input and output), e.g. `Stop: done · 2 model calls · 4.2s · about $0.0012 · 4,150 input / 215 output tokens`
 - Everything printed that came from the model or the sandbox (Claude's text, commands, output previews, the diff) shows control characters and bidi overrides as escapes (`\x1b`, `\u202e`). Printed raw, they could move the cursor or erase lines, so a file the model wrote could hide part of the diff you approve
 
 ## System prompt
@@ -237,6 +237,7 @@ The first user message holds the task and the facts of this mode, so `system` an
 - `steps` in that file has one entry per reply from Claude: the model that answered, seconds (including any retries by the SDK), tokens (`fresh`, `cache_read`, `cache_write`, `output`), `context_tokens` (all the input, cached or not), `cost_usd`, stop reason and `tools`. A call that got no reply has no entry. Steps are never sent to Claude ([0009](decisions/0009-observability.md))
 - `tools` has one entry per tool call that started: its id and name, seconds, `status`, `exit_code` (commands only), `result_chars` and `cut`. `status` is `ok`, `error` (what Claude was told with `is_error`) or `interrupted` (Ctrl+C or a crash); a command that exits non-zero is `ok` (L7). `cut` means Claude got less than it asked for because of a size limit; it is set for `run_command` and `read_file`
 - `cost_usd`, for each call and for the whole run, is an estimate in dollars from the prices in `config.py`. It counts every attempt when a fallback model takes over from a refusal, and is `null` when a model that ran has no price there
+- `seconds` is the time the loop took, without your review. `version` says which `coding-agent` ran: its package version, the commit of its own code (never the target repo's) and whether its Python files had uncommitted changes. An install that git doesn't track has no commit
 - Never write the API key
 
 ## Project layout

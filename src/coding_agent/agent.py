@@ -44,6 +44,7 @@ class Run:
     calls: int = 0
     usage: dict = field(default_factory=lambda: {"input_tokens": 0, "output_tokens": 0})
     steps: list = field(default_factory=list)  # one per reply, from _step; never sent to Claude
+    seconds: float = 0.0  # the loop's whole time; your review isn't counted
 
     @classmethod
     def for_task(cls, task):
@@ -87,6 +88,14 @@ def run_task(run, model, sandbox, out=print):
     Never raises for API errors or Ctrl+C: both end the task, and the caller
     goes to review either way (D6).
     """
+    started = time.monotonic()
+    try:
+        return _loop(run, model, sandbox, out)
+    finally:
+        run.seconds = round(time.monotonic() - started, 3)
+
+
+def _loop(run, model, sandbox, out):
     tools = Tools(sandbox, model.tool_set)  # bound to the sandbox once
     while run.calls < MAX_CALLS:  # L4
         started = time.monotonic()
@@ -225,7 +234,7 @@ def review(diff, root, ask=None, out=print):
 # --- trajectory (§ Trajectory) -----------------------------------------------
 
 
-def write_trajectory(root, task, run, outcome, model=MODEL, tool_set=TOOL_SET):
+def write_trajectory(root, task, run, outcome, model=MODEL, tool_set=TOOL_SET, version=None):
     """Save the run to .agent/trajectories/<timestamp>.json and return the path.
 
     Holds the request settings, every message and the result. Never the API
@@ -235,6 +244,7 @@ def write_trajectory(root, task, run, outcome, model=MODEL, tool_set=TOOL_SET):
     path = _agent_file(root, "trajectories", "json")
     data = {
         "task": task,
+        "version": version,  # which coding-agent ran
         "model": model,
         "system": SYSTEM_PROMPTS[tool_set],
         "tool_set": tool_set,
@@ -245,6 +255,7 @@ def write_trajectory(root, task, run, outcome, model=MODEL, tool_set=TOOL_SET):
         "calls": run.calls,
         "usage": run.usage,
         "cost_usd": total_cost(run.steps),
+        "seconds": run.seconds,
         "steps": run.steps,
         "outcome": outcome,
     }

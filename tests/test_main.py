@@ -18,7 +18,7 @@ import sys
 
 import pytest
 
-from coding_agent.__main__ import USAGE, main, parse_args
+from coding_agent.__main__ import USAGE, agent_version, main, parse_args, summary
 from coding_agent.agent import Run, review, write_trajectory
 from coding_agent.config import MODEL, TOOL_SET
 from coding_agent.prompts import SYSTEM_PROMPTS
@@ -153,6 +153,70 @@ def test_trajectory_is_written_even_if_the_run_never_started(repo):
     assert data["messages"] == []
     assert data["steps"] == []
     assert data["cost_usd"] == 0
+
+
+def test_trajectory_holds_the_runs_time_and_the_version(repo):
+    run = Run(messages=[], stop_reason="done", seconds=4.2)
+    version = {"package": "1.0", "commit": "abc", "uncommitted_changes": False}
+    data = json.loads(write_trajectory(repo, "t", run, "applied", version=version).read_text())
+    assert data["seconds"] == 4.2
+    assert data["version"] == version
+
+
+# --- which version ran -------------------------------------------------------
+
+
+def head(repo):
+    return git(repo, "rev-parse", "HEAD").strip()
+
+
+def git(repo, *args):
+    command = ["git", "-C", str(repo), *args]
+    return subprocess.run(command, capture_output=True, check=True, text=True).stdout
+
+
+def test_version_is_the_commit_of_the_given_code(repo):
+    found = agent_version(repo / "app.py")
+    assert found["commit"] == head(repo)
+    assert found["uncommitted_changes"] is False
+    assert found["package"]
+
+
+def test_version_notes_changed_and_new_code(repo):
+    (repo / "sub" / "code.py").write_text("new = 1\n")  # not in git yet, but Python would run it
+    assert agent_version(repo / "app.py")["uncommitted_changes"] is True
+    (repo / "sub" / "code.py").unlink()
+    (repo / "app.py").write_text("changed = 1\n")
+    assert agent_version(repo / "app.py")["uncommitted_changes"] is True
+
+
+def test_version_without_git_has_no_commit(tmp_path):
+    (tmp_path / "app.py").touch()
+    found = agent_version(tmp_path / "app.py")
+    assert (found["commit"], found["uncommitted_changes"]) == (None, None)
+    assert found["package"]
+
+
+def test_version_is_never_the_commit_of_a_repo_it_is_only_installed_in(repo):
+    # e.g. my-project/.venv/lib/.../coding_agent: git there answers for my-project.
+    assert agent_version(repo / "ignored.txt")["commit"] is None
+
+
+# --- the summary line --------------------------------------------------------
+
+
+def test_the_summary_line_shows_time_and_cost():
+    run = Run(messages=[], stop_reason="done", calls=2, seconds=4.24, steps=[{"cost_usd": 0.00123}])
+    run.usage = {"input_tokens": 4150, "output_tokens": 215}
+    assert summary(run) == (
+        "Stop: done · 2 model calls · 4.2s · about $0.0012 · 4,150 input / 215 output tokens"
+    )
+
+
+def test_the_summary_line_says_when_the_cost_is_unknown():
+    run = Run(messages=[], stop_reason="done", calls=1, seconds=1.0, steps=[{"cost_usd": None}])
+    assert "cost unknown" in summary(run)
+    assert "$" not in summary(run)
 
 
 # --- the command -------------------------------------------------------------

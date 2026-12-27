@@ -123,9 +123,9 @@ Files: `config.py`, a new `cost.py`, `agent.py`, `tests/test_cost.py`. Check: `u
 
 **Task 4: Version and the summary line** (needs 3; small)
 
-- [ ] The file has the total seconds and cost, and the commit of `coding-agent` itself, not of the repo it is working on
-- [ ] Uncommitted changes are noted, and an install without git gives the package version
-- [ ] The line at the end of a run shows time and cost
+- [x] The file has the total seconds and cost, and the commit of `coding-agent` itself, not of the repo it is working on
+- [x] Uncommitted changes are noted, and an install without git gives the package version
+- [x] The line at the end of a run shows time and cost
 
 Files: `__main__.py`, `agent.py`, `tests/test_main.py`, `README.md`. Check: `uv run pytest tests/test_main.py`
 

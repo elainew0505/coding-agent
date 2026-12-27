@@ -157,7 +157,8 @@ def test_each_claude_call_is_recorded_as_a_step(monkeypatch):
     first = reply("ls", input_tokens=20, output_tokens=7)
     first.usage.cache_read_input_tokens = 300
     first.usage.cache_creation_input_tokens = 4000
-    ticks = iter([10.0, 12.5, 20.0, 20.25, 100.0, 101.0])  # around: call, its command, call
+    # Around: the whole run, and in it a call, its command, and a second call.
+    ticks = iter([0.0, 10.0, 12.5, 20.0, 20.25, 100.0, 101.0, 110.0])
     monkeypatch.setattr(
         "coding_agent.agent.time", SimpleNamespace(monotonic=lambda: next(ticks)), raising=False
     )
@@ -184,6 +185,7 @@ def test_each_claude_call_is_recorded_as_a_step(monkeypatch):
     assert run.steps[1]["tools"] == []
     assert [s["stop_reason"] for s in run.steps] == ["tool_use", "end_turn"]
     assert run.steps[1]["seconds"] == 1.0
+    assert run.seconds == 110.0
 
 
 def test_a_step_counts_missing_cache_figures_as_zero():
@@ -218,6 +220,7 @@ def test_steps_are_kept_when_the_harness_crashes():
     with pytest.raises(ZeroDivisionError):
         run_task(run, FakeModel(reply("ls"), ZeroDivisionError()), FakeSandbox(), out=quiet)
     assert len(run.steps) == 1
+    assert run.seconds is not None
 
 
 def test_a_failing_command_is_ok_but_a_timeout_and_a_bad_call_are_errors():

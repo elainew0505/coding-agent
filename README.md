@@ -47,7 +47,7 @@ coding-agent --bash-only "Some tests fail. Find the bug and fix it."
 - **At the end** you see a summary of the changed files, then the full diff, then `[a]pply / [d]iscard?`. `a` applies; `d`, Ctrl+C or Ctrl+D discards; anything else asks again. Control characters in the diff (which could hide lines on screen) are shown as escapes like `\x1b`. If the diff no longer applies (you changed the same lines meanwhile), the patch is saved to `.agent/patches/` instead.
 - **Ctrl+C** during the task stops it and still takes you to the review, so partial work isn't lost.
 - **Limits:** 50 model calls, a 60-second default per command (300 at most), and a context backstop. All settings are in [`src/coding_agent/config.py`](src/coding_agent/config.py).
-- **Every run** is saved as JSON in `.agent/trajectories/`: the task, every message and command, token usage and the outcome.
+- **Every run** is saved as JSON in `.agent/trajectories/`: the task, every message and command, the outcome, and the time, tokens and estimated cost of each step. The last line of a run shows the totals.
 
 This MVP's image only contains what the toy repo's (`~/code/toy-repo`) tests need (pytest). On other repos, Claude can read and edit code, but test commands that need other packages will fail.
 

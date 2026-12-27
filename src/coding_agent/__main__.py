@@ -13,10 +13,14 @@ diff, save the trajectory, remove the container.
 """
 
 import os
+import subprocess
 import sys
+from importlib.metadata import version as package_version
+from pathlib import Path
 
 from coding_agent.agent import Run, review, run_task, write_trajectory
 from coding_agent.config import IMAGE, MODEL, TOOL_SET
+from coding_agent.cost import total_cost
 from coding_agent.model import Model
 from coding_agent.sandbox import Sandbox, SandboxError, find_repo_root
 
@@ -36,6 +40,39 @@ def parse_args(args):
     if len(args) != 1 or not args[0].strip() or args[0].startswith("-"):
         return None
     return model_name, tool_set, args[0]
+
+
+def agent_version(file=__file__):
+    """Which coding-agent this is: the commit its code is at, not the target repo's.
+
+    `file` is one of its source files. If git doesn't track it, there is no commit to
+    name: installed in some project's .venv, git would answer for that project.
+    """
+    folder, name = Path(file).parent, Path(file).name
+
+    def git(*args):
+        done = subprocess.run(
+            ["git", "-C", str(folder), *args], capture_output=True, check=False, text=True
+        )
+        return done.stdout.strip() if done.returncode == 0 else None
+
+    commit = git("rev-parse", "HEAD") if git("ls-files", "--error-unmatch", name) else None
+    changed = git("status", "--porcelain", "--untracked-files=all", "--", "*.py")
+    return {
+        "package": package_version("coding-agent"),
+        "commit": commit,
+        "uncommitted_changes": bool(changed) if commit else None,  # in its Python code
+    }
+
+
+def summary(run):
+    """The last line about a run (SPEC.md § Output)."""
+    cost = total_cost(run.steps)
+    return (
+        f"Stop: {run.stop_reason} · {run.calls} model calls · {run.seconds:.1f}s · "
+        f"{'cost unknown' if cost is None else f'about ${cost:.4f}'} · "
+        f"{run.usage['input_tokens']:,} input / {run.usage['output_tokens']:,} output tokens"
+    )
 
 
 def main(argv=None, model=None, image=IMAGE):
@@ -63,6 +100,7 @@ def main(argv=None, model=None, image=IMAGE):
         return 1
 
     model = model or Model(model_name, tool_set=tool_set)
+    version = agent_version()  # now: applying a diff to coding-agent's own repo changes it
     run, outcome, code = None, "not reviewed", 0
     try:
         with Sandbox(image) as sandbox:  # removes the container on exit, error or Ctrl+C (S6)
@@ -84,12 +122,9 @@ def main(argv=None, model=None, image=IMAGE):
     except KeyboardInterrupt:  # outside the loop (copy-in, diff): nothing to review
         print("\nStopped.")
     finally:
-        path = write_trajectory(root, task, run, outcome, model_name, model.tool_set)
+        path = write_trajectory(root, task, run, outcome, model_name, model.tool_set, version)
         if run:
-            print(
-                f"Stop: {run.stop_reason} · {run.calls} model calls · "
-                f"{run.usage['input_tokens']:,} input / {run.usage['output_tokens']:,} output tokens"
-            )
+            print(summary(run))
         print(f"Trajectory: {path}")
     return code
 
