@@ -1,10 +1,13 @@
 # 0009: See what each step did and cost
 
-- **Status:** approved; being built
-- **Date:** 2026-12-26
+- **Status:** accepted; Tasks 1–5 implemented (`8e2e2f1`, `a3d03b5`, `73a5ba6`, `102a7c5`, `3ed698e`), Tasks 6 and 7 to do
+- **Date:** 2026-12-26; decisions made while building added 2026-12-27
+- **Rules:** [SPEC.md](../SPEC.md) § Output, § Trajectory and § Tracing
+- **Code:** `src/coding_agent/agent.py`, `cost.py`, `tracing.py`, `__main__.py`; prices in `config.py`
+- **Tests:** `tests/test_agent.py`, `tests/test_cost.py`, `tests/test_tracing.py`, `tests/test_main.py`, `tests/e2e/test_program_e2e.py`
 - **Comes before:** the eval ([0008](0008-eval.md)), because details that aren't recorded during a paid run are lost
 
-Today a run saves every message and the total tokens. You can see what Claude did, but not which step was slow, expensive or failed. Two things change:
+A run used to save every message and the total tokens. You could see what Claude did, but not which step was slow, expensive or failed. Two things change:
 
 1. **Every run saves the details of each step** in its trajectory file.
 2. **`coding-agent --trace "<task>"` also sends the run to Phoenix,** a free viewer that runs on your own computer.
@@ -14,7 +17,7 @@ Today a run saves every message and the total tokens. You can see what Claude di
 | For each | Recorded |
 |---|---|
 | **Call to Claude** | The model that answered, seconds, tokens (fresh, cache read, cache write, output), context size, cost, stop reason |
-| **Tool call** | Tool, seconds, whether it was an error, exit code for commands, size of the result, whether it was cut |
+| **Tool call** | Tool, seconds, whether it was ok, an error or interrupted, exit code for commands, size of the result, whether it was cut |
 | **Run** | Total seconds and cost, and the version of `coding-agent` (git commit, and whether there were uncommitted changes) |
 
 It goes in a new `steps` list, one entry per call to Claude with its tool calls inside. The messages stay exactly as they were sent. The line at the end of a run also gains the time and cost.
@@ -32,7 +35,7 @@ Run: "Fix the failing test"        we add this
 ```
 
 - Claude calls come from the add-on `openinference-instrumentation-anthropic`, which covers the streaming call we use.
-- The run and tool spans are ours, in a new `tracing.py`. Failed tool calls are marked as errors.
+- The run and tool spans are ours, in `tracing.py`. Failed tool calls are marked as errors.
 
 **Replay:** Phoenix can send one Claude call again, with a different prompt or model. It can't run the tools again or continue the run. Looking is free, but **a replay is a paid call to Claude** and needs an API key entered in Phoenix. Use a separate key with a low spending limit.
 
@@ -56,10 +59,17 @@ Then open `http://localhost:6006`. Stop it with `docker stop phoenix`, and start
 | Where does the data go? | Only to this computer. The address is fixed to `localhost` in the code and can't be changed by a setting or environment variable | Traces hold your code. The connector would otherwise follow `PHOENIX_COLLECTOR_ENDPOINT` |
 | Can Phoenix itself reach the internet? | It makes no requests of its own (`PHOENIX_ALLOW_EXTERNAL_RESOURCES=false`), and only this computer can open its page (`127.0.0.1`) | This also turns off its usage analytics. A replay still calls Claude |
 | On by default? | No, only with `--trace` | Normal runs don't change |
-| Which packages? | `arize-phoenix-otel` and `openinference-instrumentation-anthropic`, as an optional `trace` extra | The normal command keeps only `anthropic` and `pydantic`. Together they bring in 26 packages, some of which we already have. Phoenix itself stays in its container |
-| What if Phoenix isn't running? | The run says so once and carries on | Viewing must never break the work |
+| Which packages? | `arize-phoenix-otel` and `openinference-instrumentation-anthropic`, as an optional `trace` extra | The normal command keeps only `anthropic` and `pydantic`. They add 22 packages: `pip-audit` found no known vulnerabilities, and none runs code when installed (2026-12-27). Phoenix itself stays in its container |
+| Are we tied to Phoenix? | No. Both packages use OpenTelemetry, the open standard for spans | Another viewer could replace it by changing mostly `tracing.start()`. Replay would be lost |
+| What if Phoenix isn't running? | The run says so once and carries on (Task 6) | Viewing must never break the work |
 | Why still save steps in the file? | The eval's report and spending limit read them | They must work with Phoenix off |
 | Which cost is right? | Ours, from a price table in `config.py`, for the model that actually answered. An unknown model shows as unknown, never $0 | The API returns tokens, not dollars. Above 100,000 input tokens Haiku charges five times more for the whole call, and we haven't confirmed that Phoenix handles that |
+| What if a model refuses and another takes over? | Add up every attempt, each at its own model's prices | Both can be billed, but the reply's main token counts leave out the refused one |
+| Is a failing test run an error? | No. Its status is `ok`, with the exit code beside it | The command worked, and Claude is told the same (L7). A timeout or bad input is an error |
+| When is a result "cut"? | When Claude got less than it asked for because of a size limit | Reading lines 1–40 on request isn't a loss; hitting the limit is |
+| What does a stopped run keep? | Every finished step, and the tool call that was running, as `interrupted` | The entry is added before the call starts, so Ctrl+C or a crash can't lose it |
+| What does the run's time cover? | Claude and the tools, not your review | Otherwise it would measure how fast you read |
+| Which version is recorded? | The commit of `coding-agent`'s own code, read before the run. None if git doesn't track that code | Installed inside another project, git would name that project's commit. Applying a diff could change it during the run |
 
 Prices are from [Anthropic's pricing page](https://platform.claude.com/docs/en/about-claude/pricing), checked on 2026-12-26. The cost is an estimate; the bill is what counts.
 
