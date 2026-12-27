@@ -1,6 +1,6 @@
 # 0009: See what each step did and cost
 
-- **Status:** accepted; Tasks 1–5 implemented (`8e2e2f1`, `a3d03b5`, `73a5ba6`, `102a7c5`, `3ed698e`), Tasks 6 and 7 to do
+- **Status:** accepted; Tasks 1–6 implemented (commits under Tasks), Task 7 to do
 - **Date:** 2026-12-26; decisions made while building added 2026-12-27
 - **Rules:** [SPEC.md](../SPEC.md) § Output, § Trajectory and § Tracing
 - **Code:** `src/coding_agent/agent.py`, `cost.py`, `tracing.py`, `__main__.py`; prices in `config.py`
@@ -56,12 +56,12 @@ Then open `http://localhost:6006`. Stop it with `docker stop phoenix`, and start
 |---|---|---|
 | Which viewer? | Phoenix, instead of building our own | It shows more than a text timeline, can replay a call, and there is no viewer to maintain |
 | Does it cost anything? | No. Only the free version you run yourself, with no account | It has no paid features. The hosted products aren't used |
-| Where does the data go? | Only to this computer. The address is fixed to `localhost` in the code and can't be changed by a setting or environment variable | Traces hold your code. The connector would otherwise follow `PHOENIX_COLLECTOR_ENDPOINT` |
+| Where does the data go? | Only to this computer. The address is fixed to `127.0.0.1` in the code, and environment variables and proxy settings are ignored | Traces hold your code. Before this, `HTTP_PROXY` alone sent them to another address: a test showed it |
 | Can Phoenix itself reach the internet? | It makes no requests of its own (`PHOENIX_ALLOW_EXTERNAL_RESOURCES=false`), and only this computer can open its page (`127.0.0.1`) | This also turns off its usage analytics. A replay still calls Claude |
 | On by default? | No, only with `--trace` | Normal runs don't change |
-| Which packages? | `arize-phoenix-otel` and `openinference-instrumentation-anthropic`, as an optional `trace` extra | The normal command keeps only `anthropic` and `pydantic`. They add 22 packages: `pip-audit` found no known vulnerabilities, and none runs code when installed (2026-12-27). Phoenix itself stays in its container |
+| Which packages? | `opentelemetry-exporter-otlp-proto-http` and `openinference-instrumentation-anthropic`, as an optional `trace` extra. Not `arize-phoenix-otel`, which Task 5 started with | The normal command keeps only `anthropic` and `pydantic`. `arize-phoenix-otel` only saved some setup, and it takes its address and headers from environment variables. Without it there are 18 added packages, not 22: `pip-audit` found no known vulnerabilities, and none runs code when installed (2026-12-27). Phoenix itself stays in its container |
 | Are we tied to Phoenix? | No. Both packages use OpenTelemetry, the open standard for spans | Another viewer could replace it by changing mostly `tracing.start()`. Replay would be lost |
-| What if Phoenix isn't running? | The run says so once and carries on (Task 6) | Viewing must never break the work |
+| What if Phoenix isn't running? | The run says so once and carries on. If Phoenix stops or hangs later, the end waits at most 5 seconds, then says what it shows may be incomplete | Viewing must never break the work. The packages' own behaviour was a 7-second wait and raw errors |
 | Why still save steps in the file? | The eval's report and spending limit read them | They must work with Phoenix off |
 | Which cost is right? | Ours, from a price table in `config.py`, for the model that actually answered. An unknown model shows as unknown, never $0 | The API returns tokens, not dollars. Above 100,000 input tokens Haiku charges five times more for the whole call, and we haven't confirmed that Phoenix handles that |
 | What if a model refuses and another takes over? | Add up every attempt, each at its own model's prices | Both can be billed, but the reply's main token counts leave out the refused one |
@@ -156,11 +156,11 @@ Audit the new packages before adding them. Tests catch the spans in memory, usin
 
 Files: a new `tracing.py`, `agent.py`, `__main__.py`, `pyproject.toml`, `.github/workflows/checks.yml`, `tests/test_tracing.py`. Check: `uv run pytest tests/test_tracing.py`
 
-**Task 6: `--trace` never breaks a run or leaves the computer** (needs 5; small)
+✅ **Task 6: `--trace` never breaks a run or leaves the computer** done in the commit "keep --trace on this computer" (needs 5; small)
 
-- [ ] With Phoenix off, the run finishes normally, says so once, and ends at most 5 seconds later
-- [ ] Without the packages, `--trace` explains how to install them, before Docker starts
-- [ ] Runs go to `localhost` even when environment variables name another address
+- [x] With Phoenix off, the run finishes normally, says so once, and ends at most 5 seconds later
+- [x] Without the packages, `--trace` explains how to install them, before Docker starts
+- [x] Runs go to this computer even when environment variables name another address
 
 Files: `tracing.py`, `__main__.py`, `tests/test_tracing.py`. Check: `uv run pytest tests/test_tracing.py`
 

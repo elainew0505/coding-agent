@@ -15,8 +15,8 @@ coding-agent = "coding_agent.__main__:main"
 
 [project.optional-dependencies]
 trace = [
-    "arize-phoenix-otel>=0.17.4",
     "openinference-instrumentation-anthropic>=3.4.3",
+    "opentelemetry-exporter-otlp-proto-http>=1.46.2",
 ]
 
 [build-system]

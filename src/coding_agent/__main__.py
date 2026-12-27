@@ -30,6 +30,10 @@ USAGE = (
     'usage: coding-agent [--model ID] [--bash-only] [--trace] "<task>"   (run inside a git repo)'
 )
 
+TRACE_HELP = """Error: --trace needs extra packages. In the coding-agent folder, run:
+  uv tool install --editable '.[trace]'   (for the coding-agent command)
+  uv sync --extra trace                   (for uv run coding-agent)"""
+
 
 def parse_args(args):
     """(model name, tool set, trace, task), or None if the command line is wrong."""
@@ -108,7 +112,11 @@ def main(argv=None, model=None, image=IMAGE):
     model = model or Model(model_name, tool_set=tool_set)
     version = agent_version()  # now: applying a diff to coding-agent's own repo changes it
     run, outcome, code = None, "not reviewed", 0
-    tracing = start() if trace else OFF
+    try:
+        tracing = start() if trace else OFF
+    except ImportError:
+        print(TRACE_HELP, file=sys.stderr)
+        return 1
     try:
         with Sandbox(image) as sandbox:  # removes the container on exit, error or Ctrl+C (S6)
             report = sandbox.copy_in(root)

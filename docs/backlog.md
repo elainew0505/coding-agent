@@ -14,7 +14,7 @@ What's done, what's next, and ideas for later. When something is picked up, it g
 
 ## Now
 
-**Observability:** Tasks 1–5 of 7 are done; Task 6 is next. [0009](decisions/0009-observability.md) § Tasks
+**Observability:** Tasks 1–6 of 7 are done; Task 7 is next. [0009](decisions/0009-observability.md) § Tasks
 
 ## Next
 

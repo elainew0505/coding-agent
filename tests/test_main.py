@@ -24,7 +24,7 @@ from coding_agent.config import MODEL, TOOL_SET
 from coding_agent.prompts import SYSTEM_PROMPTS
 from coding_agent.sandbox import Diff
 
-from fakes import BROKEN, FIXED, answering, reply
+from fakes import BROKEN, FIXED, FakeModel, answering, reply
 
 
 def fix_patch(repo):
@@ -284,6 +284,21 @@ def test_missing_api_key_fails_before_docker_starts(repo, monkeypatch, capsys):
     assert main(["fix it"]) == 1
     assert "ANTHROPIC_API_KEY" in capsys.readouterr().err
     assert not (repo / ".agent" / "trajectories").exists()  # nothing ran, nothing to save
+
+
+def test_trace_without_its_packages_says_how_to_install_them(repo, monkeypatch, capsys):
+    monkeypatch.chdir(repo)
+    monkeypatch.setitem(sys.modules, "openinference", None)  # importing it now fails
+    monkeypatch.setitem(sys.modules, "openinference.instrumentation", None)
+
+    def no_docker(*_args):
+        raise AssertionError("started a container")
+
+    monkeypatch.setattr("coding_agent.__main__.Sandbox", no_docker)
+    assert main(["--trace", "fix it"], model=FakeModel()) == 1
+    err = capsys.readouterr().err
+    assert "uv tool install --editable '.[trace]'" in err
+    assert "uv sync --extra trace" in err
 
 
 # --- run by hand -------------------------------------------------------------

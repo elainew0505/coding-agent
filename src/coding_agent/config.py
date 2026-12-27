@@ -33,7 +33,7 @@ PRICES = {
 LONG_PROMPT_PRICES = {"claude-haiku-5-5": (100_000, (0.50, 0.625, 0.05, 2.50))}
 
 # --- tracing (--trace) -------------------------------------------------------
-PHOENIX_URL = "http://localhost:6006"  # this computer only: spans hold your code
+PHOENIX_URL = "http://127.0.0.1:6006"  # this computer only: spans hold your code
 
 # --- loop limits (L4, L5) ----------------------------------------------------
 MAX_CALLS = 50  # model calls per run
