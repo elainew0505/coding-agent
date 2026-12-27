@@ -13,6 +13,7 @@ Or by hand:
 
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import anthropic
 import httpx2
@@ -150,6 +151,67 @@ def test_ctrl_c_while_a_command_runs_ends_the_task():
 def test_usage_counts_cached_input():
     run, _, _ = go(reply("ls", input_tokens=100, output_tokens=7), reply(text="Done."))
     assert run.usage == {"input_tokens": 200, "output_tokens": 17}
+
+
+def test_each_claude_call_is_recorded_as_a_step(monkeypatch):
+    first = reply("ls", input_tokens=20, output_tokens=7)
+    first.usage.cache_read_input_tokens = 300
+    first.usage.cache_creation_input_tokens = 4000
+    ticks = iter([10.0, 12.5, 100.0, 101.0])  # before and after each of the two calls
+    monkeypatch.setattr(
+        "coding_agent.agent.time", SimpleNamespace(monotonic=lambda: next(ticks)), raising=False
+    )
+    run, _, _ = go(first, reply(text="Done."))
+    assert run.steps[0] == {
+        "model": "claude-opus-5-5",  # the one that answered, which a fallback can change
+        "seconds": 2.5,
+        "tokens": {"fresh": 20, "cache_read": 300, "cache_write": 4000, "output": 7},
+        "context_tokens": 4320,  # all the input, cached or not
+        "stop_reason": "tool_use",
+    }
+    assert [s["stop_reason"] for s in run.steps] == ["tool_use", "end_turn"]
+    assert run.steps[1]["seconds"] == 1.0
+
+
+def test_a_step_counts_missing_cache_figures_as_zero():
+    only = reply(text="Done.")
+    only.usage.cache_read_input_tokens = None
+    only.usage.cache_creation_input_tokens = None
+    run, _, _ = go(only)
+    assert run.steps[0]["tokens"] == {"fresh": 100, "cache_read": 0, "cache_write": 0, "output": 10}
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        KeyboardInterrupt(),
+        anthropic.APIConnectionError(request=httpx2.Request("POST", "https://api.anthropic.com")),
+    ],
+)
+def test_steps_before_a_failed_call_are_kept(failure):
+    run, _, _ = go(reply("ls"), failure)
+    assert len(run.steps) == 1  # the call that got no reply has nothing to record
+
+
+def test_a_step_is_kept_when_its_command_is_interrupted():
+    run, _, _ = go(reply("sleep 99"), sandbox=FakeSandbox(error=KeyboardInterrupt()))
+    assert run.stop_reason == "interrupted"
+    assert len(run.steps) == 1
+
+
+def test_steps_are_kept_when_the_harness_crashes():
+    run = Run.for_task("fix the bug")
+    with pytest.raises(ZeroDivisionError):
+        run_task(run, FakeModel(reply("ls"), ZeroDivisionError()), FakeSandbox(), out=quiet)
+    assert len(run.steps) == 1
+
+
+def test_steps_are_never_sent_to_claude():
+    _, model, _ = go(reply("ls"), reply(text="Done."))
+    for messages in model.seen:
+        assert all(set(message) == {"role", "content"} for message in messages)
+    [result] = model.seen[1][2]["content"]
+    assert set(result) == {"type", "tool_use_id", "content", "is_error"}
 
 
 def test_prints_commands_and_text():

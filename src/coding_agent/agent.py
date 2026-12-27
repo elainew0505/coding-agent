@@ -9,6 +9,7 @@ agent.py - the agent loop, the review, and the trajectory.
 """
 
 import json
+import time
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -41,6 +42,7 @@ class Run:
     detail: str = ""  # a human-readable line about why it stopped, if not "done"
     calls: int = 0
     usage: dict = field(default_factory=lambda: {"input_tokens": 0, "output_tokens": 0})
+    steps: list = field(default_factory=list)  # one per reply, from _step; never sent to Claude
 
     @classmethod
     def for_task(cls, task):
@@ -57,6 +59,23 @@ def input_tokens(usage):
     )
 
 
+def _step(reply, seconds):
+    """What one call to Claude took, for the trajectory (§ Trajectory)."""
+    usage = reply.usage
+    return {
+        "model": reply.model,  # the one that answered: a fallback can differ from the one asked
+        "seconds": round(seconds, 3),
+        "tokens": {
+            "fresh": usage.input_tokens,
+            "cache_read": usage.cache_read_input_tokens or 0,
+            "cache_write": usage.cache_creation_input_tokens or 0,
+            "output": usage.output_tokens,
+        },
+        "context_tokens": input_tokens(usage),
+        "stop_reason": reply.stop_reason,
+    }
+
+
 def run_task(run, model, sandbox, out=print):
     """Work on the task in `run` (from Run.for_task) until the model stops or
     a limit is hit. Returns the same Run, which is updated as it goes, so the
@@ -67,6 +86,7 @@ def run_task(run, model, sandbox, out=print):
     """
     tools = Tools(sandbox, model.tool_set)  # bound to the sandbox once
     while run.calls < MAX_CALLS:  # L4
+        started = time.monotonic()
         try:
             reply = model.query(run.messages)
         except KeyboardInterrupt:  # L8: a reply still streaming is dropped
@@ -74,6 +94,7 @@ def run_task(run, model, sandbox, out=print):
         except anthropic.APIError as e:  # L6: after the SDK's own retries
             return _stop(run, "api_error", f"API error: {e}")
 
+        run.steps.append(_step(reply, time.monotonic() - started))
         run.calls += 1
         run.usage["input_tokens"] += input_tokens(reply.usage)
         run.usage["output_tokens"] += reply.usage.output_tokens
@@ -196,6 +217,7 @@ def write_trajectory(root, task, run, outcome, model=MODEL, tool_set=TOOL_SET):
         "detail": run.detail,
         "calls": run.calls,
         "usage": run.usage,
+        "steps": run.steps,
         "outcome": outcome,
     }
     path.write_text(json.dumps(data, indent=2, default=_jsonable))

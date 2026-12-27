@@ -234,6 +234,7 @@ The first user message holds the task and the facts of this mode, so `system` an
 ## Trajectory
 
 - At the end of every run (in the same `finally` as S6), write one JSON file to `.agent/trajectories/<timestamp>.json` on the host: the task, tool set name, system prompt, tool definitions, full message history, total usage and stop reason. If the harness crashes mid-task, the history so far is still written, with stop reason `crashed`
+- `steps` in that file has one entry per reply from Claude: the model that answered, seconds (including any retries by the SDK), tokens (`fresh`, `cache_read`, `cache_write`, `output`), `context_tokens` (all the input, cached or not) and stop reason. A call that got no reply has no entry. Steps are never sent to Claude ([0009](decisions/0009-observability.md))
 - Never write the API key
 
 ## Project layout

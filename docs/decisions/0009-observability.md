@@ -94,9 +94,9 @@ The two rows don't depend on each other. The top row goes first, because the eva
 
 The loop adds one entry to `steps` per reply.
 
-- [ ] Each entry has the model that answered, seconds, the four token counts, context size and stop reason
-- [ ] Steps finished before Ctrl+C, an API error or a crash are in the saved file
-- [ ] The messages sent to Claude are the same as before
+- [x] Each entry has the model that answered, seconds, the four token counts, context size and stop reason
+- [x] Steps finished before Ctrl+C, an API error or a crash are in the saved file
+- [x] The messages sent to Claude are the same as before
 
 Files: `agent.py`, `tests/test_agent.py`, `tests/test_main.py`. Check: `uv run pytest tests/test_agent.py tests/test_main.py`
 

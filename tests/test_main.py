@@ -139,10 +139,18 @@ def test_trajectory_records_the_bash_sets_own_system_prompt(repo):
     assert data["system"] == SYSTEM_PROMPTS["bash"]
 
 
+def test_trajectory_holds_the_steps(repo):
+    step = {"model": "claude-haiku-5-5", "seconds": 1.5}
+    run = Run(messages=[], stop_reason="done", steps=[step])
+    data = json.loads(write_trajectory(repo, "t", run, "applied").read_text())
+    assert data["steps"] == [step]
+
+
 def test_trajectory_is_written_even_if_the_run_never_started(repo):
     data = json.loads(write_trajectory(repo, "t", None, "not reviewed").read_text())
     assert data["stop_reason"] == "not started"
     assert data["messages"] == []
+    assert data["steps"] == []
 
 
 # --- the command -------------------------------------------------------------
