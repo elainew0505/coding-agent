@@ -20,7 +20,7 @@ Nothing in progress. The eval is next: its first step is Task 1 in [0008](decisi
 
 | Feature | What it is | To decide first |
 |---|---|---|
-| **The eval** (`coding-agent eval`): 50 real GitHub issues from SWE-bench, with pass rate and cost | It shows how good the agent is, and whether later features help. Fully planned: [0008](decisions/0008-eval.md), [SPEC-Phase1.md](SPEC-Phase1.md) | Whether to add the `swebench` and `datasets` packages, for the eval only |
+| **The eval** (`coding-agent eval`): 50 real GitHub issues from SWE-bench, with pass rate and cost | It shows how good the agent is, and whether later features help. Fully planned: [0008](decisions/0008-eval.md) | Whether to add the `swebench` package, for the eval only |
 | **Skills** | Saved instructions in a `SKILL.md`, run by typing `/name` or picked by Claude. Ported from the CodeCrafters repo | Where they load from. `SPEC.md` says nothing in the target repo may configure the agent; `~/.coding-agent/skills/` would keep that rule |
 | **Subagents** | An `Agent` tool that hands a task to a fresh conversation and gets a report back. Ported from the CodeCrafters repo | How a subagent shares the parent's container, limits and cost |
 

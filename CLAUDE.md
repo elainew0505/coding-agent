@@ -4,7 +4,7 @@ A coding agent written in Python: a CLI that takes a task, calls Claude through 
 
 ## Where things stand
 
-Phase 0 (MVP) is done (PR #7). The file tools are done (PR #11). `docs/backlog.md` says what is in progress and what comes next; the eval (Phase 1: `docs/SPEC-Phase1.md`, planned in `docs/decisions/0008-eval.md`) comes next, then skills and subagents. `docs/SPEC.md` holds what the agent does today and its accepted limitations (§ Review and apply); code, tests and skills call it `SPEC.md`. Not obvious from the code:
+Phase 0 (MVP) is done (PR #7). The file tools are done (PR #11). `docs/backlog.md` says what is in progress and what comes next; the eval (design and tasks: `docs/decisions/0008-eval.md`) comes next, then skills and subagents. `docs/SPEC.md` holds what the agent does today and its accepted limitations (§ Review and apply); code, tests and skills call it `SPEC.md`. Not obvious from the code:
 
 - `run_task` takes a `Run` that `main()` holds, so a crash still saves the history.
 - Print anything from the model or sandbox through `visible()`, so escape codes can't hide lines of the diff.
@@ -63,7 +63,7 @@ Update docs in the same commit as the behavior they describe. A PR that changes 
 
 | Doc | Holds |
 |---|---|
-| `docs/SPEC.md` (or `docs/SPEC-<module>.md`) | What the agent does: scope, rules, success criteria. Always / ask first / never boundaries live in the `security-and-hardening` skill. Update it before the code when requirements change |
+| `docs/SPEC.md` | What the agent does: scope, rules, success criteria. Always / ask first / never boundaries live in the `security-and-hardening` skill. Update it before the code when requirements change |
 | `docs/backlog.md` | What is done, in progress, next and later, linked to the notes; where a new session picks up. Use it, and a plan section in the feature's note, wherever a skill says `tasks/plan.md` or `tasks/todo.md` |
 | `docs/decisions/NNNN-title.md` | One note per feature or hard-to-reverse choice: status, date, commits, code and tests; context, decision, questions decided, tests, review notes, consequences. `0004-read-file.md` is the example |
 | `CLAUDE.md` | Commands, conventions, safety rules. Keep it short |
