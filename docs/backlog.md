@@ -14,12 +14,13 @@ What's done, what's next, and ideas for later. When something is picked up, it g
 
 ## Now
 
-Nothing in progress. Skills are next.
+Nothing in progress. The eval is next: its first step is Task 1 in [0008](decisions/0008-eval.md).
 
 ## Next
 
 | Feature | What it is | To decide first |
 |---|---|---|
+| **The eval** (`coding-agent eval`): 50 real GitHub issues from SWE-bench, with pass rate and cost | It shows how good the agent is, and whether later features help. Fully planned: [0008](decisions/0008-eval.md), [SPEC-Phase1.md](SPEC-Phase1.md) | Whether to add the `swebench` and `datasets` packages, for the eval only |
 | **Skills** | Saved instructions in a `SKILL.md`, run by typing `/name` or picked by Claude. Ported from the CodeCrafters repo | Where they load from. `SPEC.md` says nothing in the target repo may configure the agent; `~/.coding-agent/skills/` would keep that rule |
 | **Subagents** | An `Agent` tool that hands a task to a fresh conversation and gets a report back. Ported from the CodeCrafters repo | How a subagent shares the parent's container, limits and cost |
 
@@ -27,7 +28,6 @@ Nothing in progress. Skills are next.
 
 | Feature | Notes |
 |---|---|
-| **The eval** (`coding-agent eval`, Phase 1): 50 SWE-bench tasks, with pass rate and cost | Fully planned: [0008](decisions/0008-eval.md), [SPEC-Phase1.md](SPEC-Phase1.md) |
 | Follow-up tasks in one session, todo lists, project instruction files, history summaries | Phase 2 |
 | Branch and commit on your repo, network access per command, auto-approve rules | Phase 3 |
 | MCP, session resume, a full-screen terminal interface | Phase 4 |
