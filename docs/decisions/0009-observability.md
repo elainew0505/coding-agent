@@ -103,7 +103,7 @@ The two rows don't depend on each other. The top row goes first, because the eva
 
 ### A. What every run saves (no new packages)
 
-**Task 1: Time and tokens of each Claude call** (needs nothing; small)
+✅ **Task 1: Time and tokens of each Claude call** done in `8e2e2f1` (needs nothing; small)
 
 The loop adds one entry to `steps` per reply.
 
@@ -113,7 +113,7 @@ The loop adds one entry to `steps` per reply.
 
 Files: `agent.py`, `tests/test_agent.py`, `tests/test_main.py`. Check: `uv run pytest tests/test_agent.py tests/test_main.py`
 
-**Task 2: Time and result of each tool call** (needs 1; medium)
+✅ **Task 2: Time and result of each tool call** done in `a3d03b5` (needs 1; medium)
 
 Today the loop gets only text and an error flag back, so `ToolResult` also has to carry the exit code and whether the result was cut. Neither is sent to Claude as a new field.
 
@@ -123,7 +123,7 @@ Today the loop gets only text and an error flag back, so `ToolResult` also has t
 
 Files: `tool_result.py`, `sandbox.py`, `tools.py`, `file_tools.py`, `agent.py` and their tests. Check: `uv run pytest`, with Docker running
 
-**Task 3: Cost** (needs 1; small)
+✅ **Task 3: Cost** done in `73a5ba6` (needs 1; small)
 
 - [x] The cost is right for known token counts, including Haiku just below and above 100,000 input tokens
 - [x] It uses the prices of the model that answered; an unknown model gives an unknown cost for the call and the run
@@ -131,7 +131,7 @@ Files: `tool_result.py`, `sandbox.py`, `tools.py`, `file_tools.py`, `agent.py` a
 
 Files: `config.py`, a new `cost.py`, `agent.py`, `tests/test_cost.py`. Check: `uv run pytest tests/test_cost.py tests/test_agent.py`
 
-**Task 4: Version and the summary line** (needs 3; small)
+✅ **Task 4: Version and the summary line** done in `102a7c5` (needs 3; small)
 
 - [x] The file has the total seconds and cost, and the commit of `coding-agent` itself, not of the repo it is working on
 - [x] Uncommitted changes are noted, and an install without git gives the package version
@@ -139,16 +139,19 @@ Files: `config.py`, a new `cost.py`, `agent.py`, `tests/test_cost.py`. Check: `u
 
 Files: `__main__.py`, `agent.py`, `tests/test_main.py`, `README.md`. Check: `uv run pytest tests/test_main.py`
 
-**Review A:** look at a saved file from a fake run together. **(user)** One cheap real run, to compare its cost with the Claude Console. The eval could start from here.
+**Review A**
+
+- [x] Look at a saved file from a fake run together
+- [ ] **(user)** One cheap real run, to compare its cost with the Claude Console. Needed before the eval, which relies on the cost
 
 ### B. Viewing runs in Phoenix
 
-**Task 5: Send runs to Phoenix** (needs nothing; medium)
+✅ **Task 5: Send runs to Phoenix** done in `3ed698e` (needs nothing; medium)
 
 Audit the new packages before adding them. Tests catch the spans in memory, using the local fake API in `tests/fake_api.py`, so they need neither Phoenix nor the internet.
 
 - [x] A fake run with `--trace` gives the tree above, with failed tool calls marked as errors
-- [x] A plain `uv sync` installs nothing new; `uv sync --extra trace` adds the two packages, and GitHub's checks install them
+- [x] A plain `uv sync` installs nothing new; `uv sync --extra trace` adds the two packages, and GitHub's unit test job installs them (the Docker job doesn't, to prove they are optional)
 - [x] The API key is in no span
 
 Files: a new `tracing.py`, `agent.py`, `__main__.py`, `pyproject.toml`, `.github/workflows/checks.yml`, `tests/test_tracing.py`. Check: `uv run pytest tests/test_tracing.py`
