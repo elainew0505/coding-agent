@@ -16,6 +16,7 @@ from datetime import datetime
 import anthropic
 
 from coding_agent.config import CONTEXT_THRESHOLD, MAX_CALLS, MODEL, TOOL_SET
+from coding_agent.cost import call_cost, total_cost
 from coding_agent.prompts import SYSTEM_PROMPTS, first_message
 from coding_agent.sandbox import apply_patch
 from coding_agent.tools import Tools, definitions
@@ -72,6 +73,7 @@ def _step(reply, seconds):
             "output": usage.output_tokens,
         },
         "context_tokens": input_tokens(usage),
+        "cost_usd": call_cost(reply),
         "stop_reason": reply.stop_reason,
         "tools": [],  # filled in by _run_tool as each call runs
     }
@@ -242,6 +244,7 @@ def write_trajectory(root, task, run, outcome, model=MODEL, tool_set=TOOL_SET):
         "detail": run.detail,
         "calls": run.calls,
         "usage": run.usage,
+        "cost_usd": total_cost(run.steps),
         "steps": run.steps,
         "outcome": outcome,
     }

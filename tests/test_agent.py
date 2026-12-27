@@ -167,6 +167,7 @@ def test_each_claude_call_is_recorded_as_a_step(monkeypatch):
         "seconds": 2.5,
         "tokens": {"fresh": 20, "cache_read": 300, "cache_write": 4000, "output": 7},
         "context_tokens": 4320,  # all the input, cached or not
+        "cost_usd": 0.02028,
         "stop_reason": "tool_use",
         "tools": [
             {

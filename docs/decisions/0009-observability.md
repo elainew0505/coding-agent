@@ -68,6 +68,8 @@ Phoenix: [licence](https://arize.com/docs/phoenix/self-hosting/license) (Elastic
 ## Limitations
 
 - A shortened preview from `edit_file` isn't marked as cut: the edit itself is complete.
+- When a model refuses before writing anything, [only some kinds of refusal are billed](https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback/server-side-fallback/pricing). We count them all, so the estimate can be slightly high. Haiku has no fallback, so this doesn't affect it.
+- A call stopped before its reply finished isn't counted, though it may be billed.
 - Phoenix has no login here, so any program on this computer can read the traces.
 - Phoenix keeps traces until you delete them.
 - The API client retries failed requests itself, so a slow call may include a retry.
@@ -113,9 +115,9 @@ Files: `tool_result.py`, `sandbox.py`, `tools.py`, `file_tools.py`, `agent.py` a
 
 **Task 3: Cost** (needs 1; small)
 
-- [ ] The cost is right for known token counts, including Haiku just below and above 100,000 input tokens
-- [ ] It uses the prices of the model that answered; an unknown model gives an unknown cost for the call and the run
-- [ ] What a fallback reply reports for the refused attempt is checked in the API docs, and handled or listed under Limitations
+- [x] The cost is right for known token counts, including Haiku just below and above 100,000 input tokens
+- [x] It uses the prices of the model that answered; an unknown model gives an unknown cost for the call and the run
+- [x] What a fallback reply reports for the refused attempt is checked in the API docs, and handled or listed under Limitations
 
 Files: `config.py`, a new `cost.py`, `agent.py`, `tests/test_cost.py`. Check: `uv run pytest tests/test_cost.py tests/test_agent.py`
 

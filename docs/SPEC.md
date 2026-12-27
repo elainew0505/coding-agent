@@ -234,8 +234,9 @@ The first user message holds the task and the facts of this mode, so `system` an
 ## Trajectory
 
 - At the end of every run (in the same `finally` as S6), write one JSON file to `.agent/trajectories/<timestamp>.json` on the host: the task, tool set name, system prompt, tool definitions, full message history, total usage and stop reason. If the harness crashes mid-task, the history so far is still written, with stop reason `crashed`
-- `steps` in that file has one entry per reply from Claude: the model that answered, seconds (including any retries by the SDK), tokens (`fresh`, `cache_read`, `cache_write`, `output`), `context_tokens` (all the input, cached or not), stop reason and `tools`. A call that got no reply has no entry. Steps are never sent to Claude ([0009](decisions/0009-observability.md))
+- `steps` in that file has one entry per reply from Claude: the model that answered, seconds (including any retries by the SDK), tokens (`fresh`, `cache_read`, `cache_write`, `output`), `context_tokens` (all the input, cached or not), `cost_usd`, stop reason and `tools`. A call that got no reply has no entry. Steps are never sent to Claude ([0009](decisions/0009-observability.md))
 - `tools` has one entry per tool call that started: its id and name, seconds, `status`, `exit_code` (commands only), `result_chars` and `cut`. `status` is `ok`, `error` (what Claude was told with `is_error`) or `interrupted` (Ctrl+C or a crash); a command that exits non-zero is `ok` (L7). `cut` means Claude got less than it asked for because of a size limit; it is set for `run_command` and `read_file`
+- `cost_usd`, for each call and for the whole run, is an estimate in dollars from the prices in `config.py`. It counts every attempt when a fallback model takes over from a refusal, and is `null` when a model that ran has no price there
 - Never write the API key
 
 ## Project layout
@@ -248,12 +249,13 @@ src/coding_agent/
   __main__.py     # entry point for the `coding-agent` command
   agent.py        # agent loop, review prompt, trajectory
   model.py        # Model.query: the one place that calls the Anthropic API
+  cost.py         # what a call and a run cost, from the prices in config.py
   sandbox.py      # start, copy_in, exec, diff, cleanup
   tools.py        # run_command, and the tool sets
   file_tools.py   # read_file, write_file, edit_file: input models, input_schema constants, handlers
   tool_result.py  # what every tool returns
   prompts.py      # system prompts, first message, tool descriptions
-  config.py       # model, limits, timeouts, image name, copy-in deny list
+  config.py       # model, prices, limits, timeouts, image name, copy-in deny list
 tests/            # unit tests, one file per module; fakes.py holds the shared stand-ins
   e2e/            # tests that start a real container, by area: sandbox, tools, cli, program, live
 ```
