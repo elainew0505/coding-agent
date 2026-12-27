@@ -1,11 +1,12 @@
 """
 __main__.py - the coding-agent command (SPEC.md § How a run works).
 
-  coding-agent [--model ID] [--bash-only] "<task>"   (or: python -m coding_agent ...)
+  coding-agent [--model ID] [--bash-only] [--trace] "<task>"   (or: python -m coding_agent ...)
 
 The model defaults to config.MODEL (Claude Haiku 5.5, the cheapest); pass
 --model claude-opus-5-5 for the strongest. The model gets run_command and the
-file tools; --bash-only gives it run_command alone.
+file tools; --bash-only gives it run_command alone. --trace also sends the run
+to Phoenix, a viewer on this computer (tracing.py).
 
 Run it anywhere inside a git repo. Steps: find the repo's top folder, start
 the sandbox, copy the repo in, take a baseline, run the loop, review the
@@ -23,23 +24,28 @@ from coding_agent.config import IMAGE, MODEL, TOOL_SET
 from coding_agent.cost import total_cost
 from coding_agent.model import Model
 from coding_agent.sandbox import Sandbox, SandboxError, find_repo_root
+from coding_agent.tracing import OFF, start
 
-USAGE = 'usage: coding-agent [--model ID] [--bash-only] "<task>"   (run inside a git repo)'
+USAGE = (
+    'usage: coding-agent [--model ID] [--bash-only] [--trace] "<task>"   (run inside a git repo)'
+)
 
 
 def parse_args(args):
-    """(model name, tool set, task), or None if the command line is wrong."""
-    model_name, tool_set = MODEL, TOOL_SET
-    while args and args[0] in ("--model", "--bash-only"):
+    """(model name, tool set, trace, task), or None if the command line is wrong."""
+    model_name, tool_set, trace = MODEL, TOOL_SET, False
+    while args and args[0] in ("--model", "--bash-only", "--trace"):
         if args[0] == "--bash-only":
             tool_set, args = "bash", args[1:]
+        elif args[0] == "--trace":
+            trace, args = True, args[1:]
         elif len(args) >= 2:
             model_name, args = args[1], args[2:]
         else:
             return None  # --model with no name
     if len(args) != 1 or not args[0].strip() or args[0].startswith("-"):
         return None
-    return model_name, tool_set, args[0]
+    return model_name, tool_set, trace, args[0]
 
 
 def agent_version(file=__file__):
@@ -84,7 +90,7 @@ def main(argv=None, model=None, image=IMAGE):
     if parsed is None:
         print(USAGE, file=sys.stderr)
         return 2
-    model_name, tool_set, task = parsed
+    model_name, tool_set, trace, task = parsed
 
     try:
         root = find_repo_root()  # How a run works 1: always work from the top folder
@@ -102,6 +108,7 @@ def main(argv=None, model=None, image=IMAGE):
     model = model or Model(model_name, tool_set=tool_set)
     version = agent_version()  # now: applying a diff to coding-agent's own repo changes it
     run, outcome, code = None, "not reviewed", 0
+    tracing = start() if trace else OFF
     try:
         with Sandbox(image) as sandbox:  # removes the container on exit, error or Ctrl+C (S6)
             report = sandbox.copy_in(root)
@@ -112,7 +119,9 @@ def main(argv=None, model=None, image=IMAGE):
 
             print(f"Model: {model_name}")
             run = Run.for_task(task)  # held here, so a crash still leaves its history
-            run_task(run, model, sandbox)
+            with tracing.span("agent", "run", task) as finish:
+                run_task(run, model, sandbox, tracing=tracing)
+                finish(run.stop_reason)
             if run.detail:
                 print(run.detail)
             outcome = review(sandbox.diff(), root)  # D6: every run ends in review
@@ -126,6 +135,7 @@ def main(argv=None, model=None, image=IMAGE):
         if run:
             print(summary(run))
         print(f"Trajectory: {path}")
+        tracing.close()
     return code
 
 

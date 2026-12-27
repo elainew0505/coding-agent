@@ -135,11 +135,11 @@ Files: `__main__.py`, `agent.py`, `tests/test_main.py`, `README.md`. Check: `uv 
 
 **Task 5: Send runs to Phoenix** (needs nothing; medium)
 
-Audit the new packages before adding them. Tests catch the spans in memory, using the local fake API in `tests/e2e/fake_api.py`, so they need neither Phoenix nor the internet.
+Audit the new packages before adding them. Tests catch the spans in memory, using the local fake API in `tests/fake_api.py`, so they need neither Phoenix nor the internet.
 
-- [ ] A fake run with `--trace` gives the tree above, with failed tool calls marked as errors
-- [ ] A plain `uv sync` installs nothing new; `uv sync --extra trace` adds the two packages, and GitHub's checks install them
-- [ ] The API key is in no span
+- [x] A fake run with `--trace` gives the tree above, with failed tool calls marked as errors
+- [x] A plain `uv sync` installs nothing new; `uv sync --extra trace` adds the two packages, and GitHub's checks install them
+- [x] The API key is in no span
 
 Files: a new `tracing.py`, `agent.py`, `__main__.py`, `pyproject.toml`, `.github/workflows/checks.yml`, `tests/test_tracing.py`. Check: `uv run pytest tests/test_tracing.py`
 

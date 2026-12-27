@@ -20,6 +20,7 @@ from coding_agent.cost import call_cost, total_cost
 from coding_agent.prompts import SYSTEM_PROMPTS, first_message
 from coding_agent.sandbox import apply_patch
 from coding_agent.tools import Tools, definitions
+from coding_agent.tracing import OFF
 
 PREVIEW_LINES = 5  # lines of each command's output shown to the user (§ Output)
 
@@ -80,7 +81,7 @@ def _step(reply, seconds):
     }
 
 
-def run_task(run, model, sandbox, out=print):
+def run_task(run, model, sandbox, out=print, tracing=OFF):
     """Work on the task in `run` (from Run.for_task) until the model stops or
     a limit is hit. Returns the same Run, which is updated as it goes, so the
     caller still has the history if something unexpected crashes.
@@ -90,12 +91,12 @@ def run_task(run, model, sandbox, out=print):
     """
     started = time.monotonic()
     try:
-        return _loop(run, model, sandbox, out)
+        return _loop(run, model, sandbox, out, tracing)
     finally:
         run.seconds = round(time.monotonic() - started, 3)
 
 
-def _loop(run, model, sandbox, out):
+def _loop(run, model, sandbox, out, tracing):
     tools = Tools(sandbox, model.tool_set)  # bound to the sandbox once
     while run.calls < MAX_CALLS:  # L4
         started = time.monotonic()
@@ -123,7 +124,7 @@ def _loop(run, model, sandbox, out):
 
         try:
             results = [
-                _run_tool(block, tools, out, run.steps[-1]["tools"])
+                _run_tool(block, tools, out, run.steps[-1]["tools"], tracing)
                 for block in reply.content
                 if block.type == "tool_use"
             ]
@@ -150,7 +151,7 @@ def _call_line(name, tool_input):
     return line.replace("\n", "\\n")  # a newline in a path must not fake a second line
 
 
-def _run_tool(block, tools, out, record):
+def _run_tool(block, tools, out, record, tracing):
     """Run one tool_use block and turn the outcome into a tool_result block.
     Adds what it took to `record`, the step's list of tools."""
     out(visible(_call_line(block.name, block.input)))
@@ -167,7 +168,9 @@ def _run_tool(block, tools, out, record):
     record.append(entry)
     started = time.monotonic()
     try:
-        result = tools.call(block.name, block.input)
+        with tracing.span("tool", block.name, block.input) as finish:
+            result = tools.call(block.name, block.input)
+            finish(result.content, error="tool error" if result.is_error else None)
     finally:
         entry["seconds"] = round(time.monotonic() - started, 3)
     entry.update(

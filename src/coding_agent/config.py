@@ -32,6 +32,9 @@ PRICES = {
 # A call with more input than this, cached or not, pays these prices for all its tokens.
 LONG_PROMPT_PRICES = {"claude-haiku-5-5": (100_000, (0.50, 0.625, 0.05, 2.50))}
 
+# --- tracing (--trace) -------------------------------------------------------
+PHOENIX_URL = "http://localhost:6006"  # this computer only: spans hold your code
+
 # --- loop limits (L4, L5) ----------------------------------------------------
 MAX_CALLS = 50  # model calls per run
 CONTEXT_THRESHOLD = 150_000  # input tokens; above this the task stops and goes to review

@@ -234,7 +234,7 @@ def test_usage_error_for_a_bad_command_line(argv, capsys):
 
 
 def test_the_default_tool_set_is_all():
-    assert parse_args(["fix it"]) == (MODEL, "all", "fix it")
+    assert parse_args(["fix it"]) == (MODEL, "all", False, "fix it")
     assert TOOL_SET == "all"
 
 
@@ -249,13 +249,21 @@ def test_the_default_tool_set_is_all():
 def test_bash_only_picks_the_bash_set_in_any_order(argv):
     parsed = parse_args(argv)
     assert parsed is not None
-    model_name, tool_set, task = parsed
+    model_name, tool_set, trace, task = parsed
+    assert not trace
     assert (tool_set, task) == ("bash", "fix it")
     assert model_name == ("claude-opus-5-5" if "--model" in argv else MODEL)
 
 
-def test_the_usage_line_names_bash_only():
+def test_trace_is_off_unless_asked_for_and_goes_with_the_other_options():
+    assert parse_args(["--trace", "fix it"]) == (MODEL, "all", True, "fix it")
+    assert parse_args(["--bash-only", "--trace", "fix it"]) == (MODEL, "bash", True, "fix it")
+    assert parse_args(["--trace"]) is None
+
+
+def test_the_usage_line_names_the_options():
     assert "--bash-only" in USAGE
+    assert "--trace" in USAGE
 
 
 def test_outside_a_repo_is_an_error(tmp_path, monkeypatch, capsys):

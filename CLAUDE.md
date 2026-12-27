@@ -16,6 +16,7 @@ Phase 0 (MVP) is done (PR #7). The file tools are done (PR #11). `docs/backlog.m
 - Python 3.12+, managed with `uv` (`pyproject.toml`, `uv.lock` committed)
 - `anthropic` (official SDK) for all model calls — no raw HTTP, no OpenAI-compatible shims
 - `pydantic` for tool-input validation (already a dependency of `anthropic`)
+- Optional `trace` extra, for `--trace` only: OpenTelemetry packages that send a run to Phoenix (`0009`)
 - No other runtime dependencies: the CLI is plain `sys.argv`/`input()`/`print()`, config is constants in `config.py`
 - `pytest` for tests
 - `ruff` (lint + format) and `pyright` (types)
@@ -24,7 +25,7 @@ Phase 0 (MVP) is done (PR #7). The file tools are done (PR #11). `docs/backlog.m
 ## Commands
 
 ```bash
-uv sync                      # install deps
+uv sync --extra trace        # install deps, with the optional tracing packages (pyright needs them)
 uv tool install --editable . # put `coding-agent` on your PATH; run it from any repo
 uv run pytest                # unit + Docker tests (no network; Docker tests skip if Docker isn't running)
 uv run pytest --ignore tests/e2e # unit tests only: about a second, no Docker

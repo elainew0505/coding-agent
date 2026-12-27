@@ -24,9 +24,8 @@ from pathlib import Path
 
 import pytest
 
-from fake_api import FakeAnthropic  # tests/e2e/fake_api.py
-
 sys.path.insert(0, str(Path(__file__).parents[1]))  # tests/, so this also runs by hand
+from fake_api import FakeAnthropic  # tests/fake_api.py
 from fakes import BROKEN, FIXED, reply
 
 

@@ -240,16 +240,25 @@ The first user message holds the task and the facts of this mode, so `system` an
 - `seconds` is the time the loop took, without your review. `version` says which `coding-agent` ran: its package version, the commit of its own code (never the target repo's) and whether its Python files had uncommitted changes. An install that git doesn't track has no commit
 - Never write the API key
 
+## Tracing
+
+`--trace` also sends the run to [Phoenix](https://arize.com/docs/phoenix), a viewer that runs on this computer ([0009](decisions/0009-observability.md)). Off by default; its packages are the optional `trace` extra.
+
+- One span for the run (the task in, the stop reason out), and inside it one per Claude call and one per tool call (its input in, the result Claude got out)
+- A tool call is marked as an error when Claude was told `is_error`, or when it was interrupted
+- Never the API key
+
 ## Project layout
 
 ```
-pyproject.toml    # uv project; deps: anthropic, pydantic; dev: pytest, ruff, pyright
+pyproject.toml    # uv project; deps: anthropic, pydantic; extra: trace; dev: pytest, ruff, pyright
 uv.lock
 Dockerfile        # agent image
 src/coding_agent/
   __main__.py     # entry point for the `coding-agent` command
   agent.py        # agent loop, review prompt, trajectory
   model.py        # Model.query: the one place that calls the Anthropic API
+  tracing.py      # --trace: spans for Phoenix
   cost.py         # what a call and a run cost, from the prices in config.py
   sandbox.py      # start, copy_in, exec, diff, cleanup
   tools.py        # run_command, and the tool sets
