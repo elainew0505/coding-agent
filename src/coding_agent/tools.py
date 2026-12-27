@@ -106,7 +106,9 @@ def run_command(tool_input, sandbox):
     except SandboxError as e:
         return ToolResult(f"Sandbox error: {e}", is_error=True)
 
-    return ToolResult(str(result), is_error=result.timed_out)
+    return ToolResult(
+        str(result), is_error=result.timed_out, exit_code=result.exit_code, cut=result.cut
+    )
 
 
 # --- the registry (SPEC.md T1) --------------------------------------------------

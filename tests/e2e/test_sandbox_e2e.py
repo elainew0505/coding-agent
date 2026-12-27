@@ -115,6 +115,8 @@ def test_huge_output_is_capped_with_head_and_tail(sb):
     assert "> /tmp/out.txt 2>&1" in r.output
     assert "if the command is safe to repeat" in r.output
     assert "[truncated " in r.output
+    assert r.cut
+    assert not sb.run("echo '[truncated 5 chars'").cut  # printing the words isn't being cut
 
 
 def test_endless_output_is_cut_off_at_the_timeout_and_capped(sb):
@@ -125,6 +127,7 @@ def test_endless_output_is_cut_off_at_the_timeout_and_capped(sb):
     assert len(r.output) < 10_200
     assert r.output.startswith("y\ny\n")
     assert "[truncated " in r.output
+    assert r.cut
 
 
 def test_ctrl_c_kills_everything_but_pid_1(sb):

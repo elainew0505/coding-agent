@@ -157,7 +157,7 @@ def test_each_claude_call_is_recorded_as_a_step(monkeypatch):
     first = reply("ls", input_tokens=20, output_tokens=7)
     first.usage.cache_read_input_tokens = 300
     first.usage.cache_creation_input_tokens = 4000
-    ticks = iter([10.0, 12.5, 100.0, 101.0])  # before and after each of the two calls
+    ticks = iter([10.0, 12.5, 20.0, 20.25, 100.0, 101.0])  # around: call, its command, call
     monkeypatch.setattr(
         "coding_agent.agent.time", SimpleNamespace(monotonic=lambda: next(ticks)), raising=False
     )
@@ -168,7 +168,19 @@ def test_each_claude_call_is_recorded_as_a_step(monkeypatch):
         "tokens": {"fresh": 20, "cache_read": 300, "cache_write": 4000, "output": 7},
         "context_tokens": 4320,  # all the input, cached or not
         "stop_reason": "tool_use",
+        "tools": [
+            {
+                "id": run.messages[2]["content"][0]["tool_use_id"],  # links it to `messages`
+                "name": "run_command",
+                "seconds": 0.25,
+                "status": "ok",
+                "exit_code": 0,
+                "result_chars": len("exit_code: 0\nok\n"),
+                "cut": False,
+            }
+        ],
     }
+    assert run.steps[1]["tools"] == []
     assert [s["stop_reason"] for s in run.steps] == ["tool_use", "end_turn"]
     assert run.steps[1]["seconds"] == 1.0
 
@@ -196,7 +208,8 @@ def test_steps_before_a_failed_call_are_kept(failure):
 def test_a_step_is_kept_when_its_command_is_interrupted():
     run, _, _ = go(reply("sleep 99"), sandbox=FakeSandbox(error=KeyboardInterrupt()))
     assert run.stop_reason == "interrupted"
-    assert len(run.steps) == 1
+    [tool] = run.steps[0]["tools"]
+    assert (tool["status"], tool["exit_code"]) == ("interrupted", None)
 
 
 def test_steps_are_kept_when_the_harness_crashes():
@@ -204,6 +217,29 @@ def test_steps_are_kept_when_the_harness_crashes():
     with pytest.raises(ZeroDivisionError):
         run_task(run, FakeModel(reply("ls"), ZeroDivisionError()), FakeSandbox(), out=quiet)
     assert len(run.steps) == 1
+
+
+def test_a_failing_command_is_ok_but_a_timeout_and_a_bad_call_are_errors():
+    def tools_of(call, result=None):
+        run, _, _ = go(reply(call), reply(text="Done."), sandbox=FakeSandbox(result))
+        return [(t["name"], t["status"], t["exit_code"]) for t in run.steps[0]["tools"]]
+
+    # L7: a failing test run is information, not a tool failure; the exit code shows it.
+    assert tools_of("pytest", CommandResult(1, "1 failed")) == [("run_command", "ok", 1)]
+    assert tools_of("sleep 9", CommandResult(124, "", True)) == [("run_command", "error", 124)]
+    assert tools_of(("made_up", {})) == [("made_up", "error", None)]
+
+
+def test_a_step_says_which_of_its_tool_results_were_cut():
+    run, _, _ = go(
+        reply("yes"), reply(text="Done."), sandbox=FakeSandbox(CommandResult(0, "y", cut=True))
+    )
+    assert run.steps[0]["tools"][0]["cut"] is True
+
+
+def test_tool_calls_that_never_ran_are_not_recorded():
+    run, _, _ = go(reply("rm -rf half_written", stop_reason="max_tokens"))
+    assert run.steps[0]["tools"] == []
 
 
 def test_steps_are_never_sent_to_claude():

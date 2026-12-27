@@ -73,6 +73,7 @@ def _step(reply, seconds):
         },
         "context_tokens": input_tokens(usage),
         "stop_reason": reply.stop_reason,
+        "tools": [],  # filled in by _run_tool as each call runs
     }
 
 
@@ -111,7 +112,9 @@ def run_task(run, model, sandbox, out=print):
 
         try:
             results = [
-                _run_tool(block, tools, out) for block in reply.content if block.type == "tool_use"
+                _run_tool(block, tools, out, run.steps[-1]["tools"])
+                for block in reply.content
+                if block.type == "tool_use"
             ]
         except KeyboardInterrupt:  # L8: the sandbox already killed the command
             return _stop(run, "interrupted", "Stopped by Ctrl+C.")
@@ -136,10 +139,32 @@ def _call_line(name, tool_input):
     return line.replace("\n", "\\n")  # a newline in a path must not fake a second line
 
 
-def _run_tool(block, tools, out):
-    """Run one tool_use block and turn the outcome into a tool_result block."""
+def _run_tool(block, tools, out, record):
+    """Run one tool_use block and turn the outcome into a tool_result block.
+    Adds what it took to `record`, the step's list of tools."""
     out(visible(_call_line(block.name, block.input)))
-    result = tools.call(block.name, block.input)
+    # Added before the call, so Ctrl+C or a crash leaves it here as "interrupted".
+    entry = {
+        "id": block.id,
+        "name": block.name,
+        "seconds": 0.0,
+        "status": "interrupted",
+        "exit_code": None,
+        "result_chars": 0,
+        "cut": False,
+    }
+    record.append(entry)
+    started = time.monotonic()
+    try:
+        result = tools.call(block.name, block.input)
+    finally:
+        entry["seconds"] = round(time.monotonic() - started, 3)
+    entry.update(
+        status="error" if result.is_error else "ok",
+        exit_code=result.exit_code,
+        result_chars=len(result.content),
+        cut=result.cut,
+    )
     lines = result.content.splitlines()
     if lines and lines[0].startswith("exit_code:"):
         lines = lines[1:]

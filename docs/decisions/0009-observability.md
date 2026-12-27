@@ -67,6 +67,7 @@ Phoenix: [licence](https://arize.com/docs/phoenix/self-hosting/license) (Elastic
 
 ## Limitations
 
+- A shortened preview from `edit_file` isn't marked as cut: the edit itself is complete.
 - Phoenix has no login here, so any program on this computer can read the traces.
 - Phoenix keeps traces until you delete them.
 - The API client retries failed requests itself, so a slow call may include a retry.
@@ -104,9 +105,9 @@ Files: `agent.py`, `tests/test_agent.py`, `tests/test_main.py`. Check: `uv run p
 
 Today the loop gets only text and an error flag back, so `ToolResult` also has to carry the exit code and whether the result was cut. Neither is sent to Claude as a new field.
 
-- [ ] Each tool call is inside its step, with its name, seconds, error flag and result size, and the exit code for commands
-- [ ] A cut result is marked as cut, for long command output and for `read_file`
-- [ ] A command stopped by Ctrl+C is recorded as interrupted
+- [x] Each tool call is inside its step, with its name, seconds, error flag and result size, and the exit code for commands
+- [x] A cut result is marked as cut, for long command output and for `read_file`
+- [x] A command stopped by Ctrl+C is recorded as interrupted
 
 Files: `tool_result.py`, `sandbox.py`, `tools.py`, `file_tools.py`, `agent.py` and their tests. Check: `uv run pytest`, with Docker running
 
