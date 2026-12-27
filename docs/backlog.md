@@ -14,7 +14,7 @@ What's done, what's next, and ideas for later. When something is picked up, it g
 
 ## Now
 
-Nothing in progress. The eval is next: its first step is Task 1 in [0008](decisions/0008-eval.md).
+**Observability**, one task at a time: [0009](decisions/0009-observability.md) § Tasks.
 
 ## Next
 

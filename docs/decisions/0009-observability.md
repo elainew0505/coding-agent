@@ -1,0 +1,168 @@
+# 0009: See what each step did and cost
+
+- **Status:** approved; being built
+- **Date:** 2026-12-26
+- **Comes before:** the eval ([0008](0008-eval.md)), because details that aren't recorded during a paid run are lost
+
+Today a run saves every message and the total tokens. You can see what Claude did, but not which step was slow, expensive or failed. Two things change:
+
+1. **Every run saves the details of each step** in its trajectory file.
+2. **`coding-agent --trace "<task>"` also sends the run to Phoenix,** a free viewer that runs on your own computer.
+
+## What every run saves
+
+| For each | Recorded |
+|---|---|
+| **Call to Claude** | The model that answered, seconds, tokens (fresh, cache read, cache write, output), context size, cost, stop reason |
+| **Tool call** | Tool, seconds, whether it was an error, exit code for commands, size of the result, whether it was cut |
+| **Run** | Total seconds and cost, and the version of `coding-agent` (git commit, and whether there were uncommitted changes) |
+
+It goes in a new `steps` list, one entry per call to Claude with its tool calls inside. The messages stay exactly as they were sent. The line at the end of a run also gains the time and cost.
+
+## What Phoenix shows
+
+Each run is a tree of steps, called spans. Open one to see what went in, what came out, its time and its tokens:
+
+```
+Run: "Fix the failing test"        we add this
+├─ Claude call 1                   automatic
+├─ run_command: grep -rn "range"   we add this
+├─ Claude call 2                   automatic
+└─ edit_file: calc/ranges.py       we add this
+```
+
+- Claude calls come from the add-on `openinference-instrumentation-anthropic`, which covers the streaming call we use.
+- The run and tool spans are ours, in a new `tracing.py`. Failed tool calls are marked as errors.
+
+**Replay:** Phoenix can send one Claude call again, with a different prompt or model. It can't run the tools again or continue the run. Looking is free, but **a replay is a paid call to Claude** and needs an API key entered in Phoenix. Use a separate key with a low spending limit.
+
+## Starting Phoenix
+
+```bash
+docker run -d --name phoenix -p 127.0.0.1:6006:6006 \
+  -v phoenix-data:/data -e PHOENIX_WORKING_DIR=/data \
+  -e PHOENIX_ALLOW_EXTERNAL_RESOURCES=false \
+  arizephoenix/phoenix:23.3.0
+```
+
+Then open `http://localhost:6006`. Stop it with `docker stop phoenix`, and start it again with `docker start phoenix`. The image is about a 330 MB download. This command hasn't been run yet; Task 7 checks it.
+
+## Questions decided
+
+| Question | Decision | Why |
+|---|---|---|
+| Which viewer? | Phoenix, instead of building our own | It shows more than a text timeline, can replay a call, and there is no viewer to maintain |
+| Does it cost anything? | No. Only the free version you run yourself, with no account | It has no paid features. The hosted products aren't used |
+| Where does the data go? | Only to this computer. The address is fixed to `localhost` in the code and can't be changed by a setting or environment variable | Traces hold your code. The connector would otherwise follow `PHOENIX_COLLECTOR_ENDPOINT` |
+| Can Phoenix itself reach the internet? | It makes no requests of its own (`PHOENIX_ALLOW_EXTERNAL_RESOURCES=false`), and only this computer can open its page (`127.0.0.1`) | This also turns off its usage analytics. A replay still calls Claude |
+| On by default? | No, only with `--trace` | Normal runs don't change |
+| Which packages? | `arize-phoenix-otel` and `openinference-instrumentation-anthropic`, as an optional `trace` extra | The normal command keeps only `anthropic` and `pydantic`. Together they bring in 26 packages, some of which we already have. Phoenix itself stays in its container |
+| What if Phoenix isn't running? | The run says so once and carries on | Viewing must never break the work |
+| Why still save steps in the file? | The eval's report and spending limit read them | They must work with Phoenix off |
+| Which cost is right? | Ours, from a price table in `config.py`, for the model that actually answered. An unknown model shows as unknown, never $0 | The API returns tokens, not dollars. Above 100,000 input tokens Haiku charges five times more for the whole call, and we haven't confirmed that Phoenix handles that |
+
+Prices are from [Anthropic's pricing page](https://platform.claude.com/docs/en/about-claude/pricing), checked on 2026-12-26. The cost is an estimate; the bill is what counts.
+
+Phoenix: [licence](https://arize.com/docs/phoenix/self-hosting/license) (Elastic 2.0: free to use, but not to sell as a hosted service), [privacy](https://arize.com/docs/phoenix/self-hosting/security/privacy), [replay](https://arize.com/docs/phoenix/prompt-engineering/overview-prompts/span-replay).
+
+## Limitations
+
+- Phoenix has no login here, so any program on this computer can read the traces.
+- Phoenix keeps traces until you delete them.
+- The API client retries failed requests itself, so a slow call may include a retry.
+- The trajectory is written when the run ends, even after a crash or Ctrl+C. Force-quitting the program (`kill -9`) still loses it.
+- Replay hasn't been tried with our tools and Claude's thinking.
+
+**Not included:** alerts, Phoenix's own evaluations, and comparing runs, which the eval covers.
+
+## Tasks
+
+One commit each, approved before it starts, test first. Every task also has to pass all tests, `pyright` and `ruff`, and update `SPEC.md` in the same commit.
+
+```
+1 Claude calls ──┬── 2 Tool calls
+                 └── 3 Cost ── 4 Version and summary line      ← the eval needs these
+
+5 Send runs to Phoenix ── 6 Never break a run ── 7 Try it for real
+```
+
+The two rows don't depend on each other. The top row goes first, because the eval needs it.
+
+### A. What every run saves (no new packages)
+
+**Task 1: Time and tokens of each Claude call** (needs nothing; small)
+
+The loop adds one entry to `steps` per reply.
+
+- [ ] Each entry has the model that answered, seconds, the four token counts, context size and stop reason
+- [ ] Steps finished before Ctrl+C, an API error or a crash are in the saved file
+- [ ] The messages sent to Claude are the same as before
+
+Files: `agent.py`, `tests/test_agent.py`, `tests/test_main.py`. Check: `uv run pytest tests/test_agent.py tests/test_main.py`
+
+**Task 2: Time and result of each tool call** (needs 1; medium)
+
+Today the loop gets only text and an error flag back, so `ToolResult` also has to carry the exit code and whether the result was cut. Neither is sent to Claude as a new field.
+
+- [ ] Each tool call is inside its step, with its name, seconds, error flag and result size, and the exit code for commands
+- [ ] A cut result is marked as cut, for long command output and for `read_file`
+- [ ] A command stopped by Ctrl+C is recorded as interrupted
+
+Files: `tool_result.py`, `sandbox.py`, `tools.py`, `file_tools.py`, `agent.py` and their tests. Check: `uv run pytest`, with Docker running
+
+**Task 3: Cost** (needs 1; small)
+
+- [ ] The cost is right for known token counts, including Haiku just below and above 100,000 input tokens
+- [ ] It uses the prices of the model that answered; an unknown model gives an unknown cost for the call and the run
+- [ ] What a fallback reply reports for the refused attempt is checked in the API docs, and handled or listed under Limitations
+
+Files: `config.py`, a new `cost.py`, `agent.py`, `tests/test_cost.py`. Check: `uv run pytest tests/test_cost.py tests/test_agent.py`
+
+**Task 4: Version and the summary line** (needs 3; small)
+
+- [ ] The file has the total seconds and cost, and the commit of `coding-agent` itself, not of the repo it is working on
+- [ ] Uncommitted changes are noted, and an install without git gives the package version
+- [ ] The line at the end of a run shows time and cost
+
+Files: `__main__.py`, `agent.py`, `tests/test_main.py`, `README.md`. Check: `uv run pytest tests/test_main.py`
+
+**Review A:** look at a saved file from a fake run together. **(user)** One cheap real run, to compare its cost with the Claude Console. The eval could start from here.
+
+### B. Viewing runs in Phoenix
+
+**Task 5: Send runs to Phoenix** (needs nothing; medium)
+
+Audit the new packages before adding them. Tests catch the spans in memory, using the local fake API in `tests/e2e/fake_api.py`, so they need neither Phoenix nor the internet.
+
+- [ ] A fake run with `--trace` gives the tree above, with failed tool calls marked as errors
+- [ ] A plain `uv sync` installs nothing new; `uv sync --extra trace` adds the two packages, and GitHub's checks install them
+- [ ] The API key is in no span
+
+Files: a new `tracing.py`, `agent.py`, `__main__.py`, `pyproject.toml`, `.github/workflows/checks.yml`, `tests/test_tracing.py`. Check: `uv run pytest tests/test_tracing.py`
+
+**Task 6: `--trace` never breaks a run or leaves the computer** (needs 5; small)
+
+- [ ] With Phoenix off, the run finishes normally, says so once, and ends at most 5 seconds later
+- [ ] Without the packages, `--trace` explains how to install them, before Docker starts
+- [ ] Runs go to `localhost` even when environment variables name another address
+
+Files: `tracing.py`, `__main__.py`, `tests/test_tracing.py`. Check: `uv run pytest tests/test_tracing.py`
+
+**Task 7: Try it for real** (needs 6; small)
+
+- [ ] The start command works, only this computer can open the page, and a fake run shows up with the right tree and tokens
+- [ ] The README explains starting Phoenix, `--trace` and what a replay costs
+- [ ] **(user)** One cheap real run looks right, and one Claude call can be replayed
+
+Files: `README.md`, this note. Check: open `http://localhost:6006`
+
+**Review B:** every box is ticked, then open the pull request.
+
+## Risks
+
+| Risk | What we do |
+|---|---|
+| Sending to a stopped Phoenix makes every step slow | Task 6 sets a limit. Send in the background, with a short timeout |
+| The add-on doesn't fit our version of the `anthropic` package | Task 5 finds out first. If so, we create the Claude spans ourselves |
+| Replay loses Claude's thinking or our tools | Task 7 tries one. Viewing doesn't depend on it |
+| Measuring changes what Claude sees | Tasks 1 and 2 compare the messages sent before and after |
