@@ -4,7 +4,7 @@ A coding agent written in Python: a CLI that takes a task, calls Claude through 
 
 ## Where things stand
 
-Phase 0 (MVP) is done (PR #7). The file tools are done (PR #11). `docs/backlog.md` says what is in progress and what comes next; the eval (design and tasks: `docs/decisions/0008-eval.md`) comes after observability (`0009`), then skills and subagents. `docs/SPEC.md` holds what the agent does today and its accepted limitations (§ Review and apply); code, tests and skills call it `SPEC.md`. Not obvious from the code:
+`docs/backlog.md` says what is done, in progress and next. `docs/SPEC.md` holds what the agent does today and its accepted limitations (§ Review and apply); code, tests and skills call it `SPEC.md`. Not obvious from the code:
 
 - `run_task` takes a `Run` that `main()` holds, so a crash still saves the history.
 - Print anything from the model or sandbox through `visible()`, so escape codes can't hide lines of the diff.
@@ -13,14 +13,9 @@ Phase 0 (MVP) is done (PR #7). The file tools are done (PR #11). `docs/backlog.m
 
 ## Stack
 
-- Python 3.12+, managed with `uv` (`pyproject.toml`, `uv.lock` committed)
 - `anthropic` (official SDK) for all model calls — no raw HTTP, no OpenAI-compatible shims
-- `pydantic` for tool-input validation (already a dependency of `anthropic`)
+- No other runtime dependencies except `pydantic`, for tool-input validation: the CLI is plain `sys.argv`/`input()`/`print()`, config is constants in `config.py`
 - Optional `trace` extra, for `--trace` only: OpenTelemetry packages that send a run to Phoenix (`0009`)
-- No other runtime dependencies: the CLI is plain `sys.argv`/`input()`/`print()`, config is constants in `config.py`
-- `pytest` for tests
-- `ruff` (lint + format) and `pyright` (types)
-- Docker as the sandbox for every command the model runs
 
 ## Commands
 
@@ -28,7 +23,7 @@ Phase 0 (MVP) is done (PR #7). The file tools are done (PR #11). `docs/backlog.m
 uv sync --extra trace        # install deps, with the optional tracing packages (pyright needs them)
 uv tool install --editable . # put `coding-agent` on your PATH; run it from any repo
 uv run pytest                # unit + Docker tests (no network; Docker tests skip if Docker isn't running)
-uv run pytest --ignore tests/e2e # unit tests only: about a second, no Docker
+uv run pytest --ignore tests/e2e # unit tests only: a few seconds, no Docker
 uv run pytest --live         # also real-API tests (cost money; only the user runs these, never an agent)
 uv run ruff check . && uv run ruff format .
 uv run pyright
@@ -62,26 +57,19 @@ uv run pyright
 
 Update docs in the same commit as the behavior they describe. A PR that changes behavior without touching a doc is a review red flag.
 
-| Doc | Holds |
-|---|---|
-| `docs/SPEC.md` | What the agent does: scope, rules, success criteria. Always / ask first / never boundaries live in the `security-and-hardening` skill. Update it before the code when requirements change |
-| `docs/backlog.md` | What is done, in progress, next and later, linked to the notes; where a new session picks up. Use it, and a plan section in the feature's note, wherever a skill says `tasks/plan.md` or `tasks/todo.md` |
-| `docs/decisions/NNNN-title.md` | One note per feature or hard-to-reverse choice: status, date, commits, code and tests; context, decision, questions decided, tests, review notes, consequences. `0004-read-file.md` is the example |
-| `CLAUDE.md` | Commands, conventions, safety rules. Keep it short |
-| `README.md` | Install, configure, run, and the security model in plain terms |
-| `CHANGELOG.md` | User-facing changes per version, once releases are tagged |
-| Commits / PRs | Why each change was made; PRs link the spec section they implement |
-| Docstrings / comments | Public functions; the why behind non-obvious code, especially security checks |
-| `tests/` | Expected behavior, including abuse cases |
-
-No separate architecture doc: the spec, decision records and this file cover it.
+- `docs/SPEC.md`: what the agent does: scope, rules, success criteria. Update it before the code when requirements change. Always / ask first / never boundaries live in the `security-and-hardening` skill.
+- `docs/backlog.md`: what is done, in progress, next and later; where a new session picks up. Use it, and a plan section in the feature's note, wherever a skill says `tasks/plan.md` or `tasks/todo.md`.
+- `docs/decisions/NNNN-title.md`: one note per feature or hard-to-reverse choice. Follow `0004-read-file.md`. No separate architecture doc.
 
 ## Working style
 
-- Make the smallest change that solves the task. Take code out before adding more, and don't refactor or add features nobody asked for.
+- Start every task with a short high-level plan and wait for the user's approval. Then break it into phases or modules, with a task list in the feature's note and acceptance criteria for each task.
 - Work in thin slices (one failing test, the minimal fix, a check). Before each slice, briefly say what will change and why, and wait for the user's yes. Don't chain slices.
-- In discussion, ask the user one thing at a time: raise one question or review point, wait for the answer, act on it, then move to the next. Don't list every finding at once.
-- Go over designs one decision at a time. Once the user decides, update the docs and commit that decision on its own, on a branch (never `main`). Push or open a PR only when asked.
+- Ask one question or raise one review or design point at a time, and act on the answer before the next. Keep answers short.
+- Once the user decides, update the docs and commit that decision on its own, on a branch (never `main`). Push or open a PR only when asked.
+- Make the smallest change that solves the task. Take code out before adding more, and don't refactor or add features nobody asked for.
+- Don't stack patches: when a fix would sit on top of an earlier one, consolidate the two.
+- Keep the structure clear: small modules with one job each, and finished or replaced docs in `docs/archive/`. Update an existing file before creating a new one, and say each thing in one place.
 - Before committing a slice that makes a critical design decision, quiz the user on it (one question, with the reasoning explained if asked), then commit.
 - Check with the user before editing anything in `.claude/` (skills, references, settings) or the agent's memory files in `~/.claude`.
 - A module with real behavior gets a `demo()` behind `uv run python -m coding_agent.<module>` that exercises it by hand, as `sandbox.py` does. A new feature updates its module's demo.
@@ -89,15 +77,4 @@ No separate architecture doc: the spec, decision records and this file cover it.
 
 ## Skills
 
-Project skills live in `.claude/skills/` (from addyosmani/agent-skills, MIT; edited locally). Only their descriptions are always loaded, so invoke the ones that apply:
-
-| When | Skill |
-|---|---|
-| Requirements are new or unclear; no spec exists | `spec-driven-development` |
-| Breaking a spec into tasks | `planning-and-task-breakdown` |
-| Any change touching more than one file | `incremental-implementation` |
-| Any logic, bug fix or behavior change | `test-driven-development` |
-| Sandbox, copy-in, review and apply, the `run_command` handler, secrets, fixtures, dependencies | `security-and-hardening` |
-| Using an `anthropic` SDK or API feature | `source-driven-development` |
-| Committing, branching, opening a PR | `git-workflow-and-versioning` |
-| Starting a session or when output quality drops | `context-engineering` |
+Project skills live in `.claude/skills/` (from addyosmani/agent-skills, MIT; edited locally). Their descriptions say when each applies: invoke the ones that do.
