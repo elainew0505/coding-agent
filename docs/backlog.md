@@ -11,10 +11,12 @@ What's done, what's next, and ideas for later. When something is picked up, it g
 | **Tidying the repo:** test folders, one note per feature, `docs/`, `file_tools.py` | | PR #12 | 2026-12-26 |
 | **Reviewing each tool:** output order and timeouts in `run_command`, clearer descriptions | [0004](decisions/0004-read-file.md), [0005](decisions/0005-write-file.md), [0006](decisions/0006-edit-file.md), [0007](decisions/0007-run-command.md) | PR #13 | 2026-12-26 |
 | **Automatic checks on GitHub** for every pull request | | `.github/workflows/checks.yml` | 2026-12-26 |
+| **Observability:** the time, tokens and cost of every step, and `--trace` to view a run in Phoenix. Not tried yet: `--trace` with a real run, and a replay | [0009](decisions/0009-observability.md) | PR #15 | 2026-12-28 |
+| **Secret scan:** GitHub blocks pushes that contain a key it recognizes (a repo setting), and Gitleaks scans the whole history | | `.github/workflows/checks.yml` | 2026-12-28 |
 
 ## Now
 
-**Observability:** all 7 tasks are built. A real run's tokens match the Claude Console. Next is the pull request. Skipped for now: a real run with `--trace`, and a replay. [0009](decisions/0009-observability.md) § Tasks
+Nothing in progress. The eval is next: Task 1 in [0008](decisions/0008-eval.md) § Tasks.
 
 ## Next
 

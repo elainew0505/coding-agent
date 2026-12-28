@@ -109,7 +109,7 @@ uv run ruff check . && uv run ruff format .
 uv run pyright
 ```
 
-GitHub runs all of these on every pull request ([`checks.yml`](.github/workflows/checks.yml)).
+GitHub runs all of these on every pull request, and scans the whole history for leaked keys with [Gitleaks](https://github.com/gitleaks/gitleaks) ([`checks.yml`](.github/workflows/checks.yml)).
 
 Docker tests are in `tests/e2e/`. They are skipped (with the reason) if Docker isn't running or the image isn't built. Every test file can also be run by hand, e.g. `uv run python tests/e2e/test_sandbox_e2e.py network ctrl` (only tests whose names match) or `--list`.
 
