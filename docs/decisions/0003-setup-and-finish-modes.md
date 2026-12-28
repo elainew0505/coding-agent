@@ -4,7 +4,7 @@ Status: proposed, 2026-11-02. Builds on [0002](0002-copy-in-diff-out.md): the MV
 
 ## Context
 
-Phase 1 (`SPEC-Phase1.md`) runs the agent on SWE-bench Verified Mini. Most of the MVP carries over as it is: the loop, `run_command`, the output cap, kill-on-stop and the lockdown flags. What changes is at the two ends of a task:
+The eval ([0008](0008-eval.md)) runs the agent on SWE-bench Verified Mini. Most of the MVP carries over as it is: the loop, `run_command`, the output cap, kill-on-stop and the lockdown flags. What changes is at the two ends of a task:
 
 - **Getting code in.** The repo is already in the task's image at `/testbed`, with a conda environment and its own git history. There is no host repo to copy in, but later commits have to be removed and the baseline must leave out ignored build files.
 - **Getting results out.** Nobody is there to review 50 diffs. Each diff becomes a line in a predictions file, and the trajectory goes to a run folder, not the target repo.
@@ -19,7 +19,7 @@ Phase 1 (`SPEC-Phase1.md`) runs the agent on SWE-bench Verified Mini. Most of th
 
 ## Decision
 
-Option 2, as specified in `SPEC-Phase1.md` § Group 1 · The core (M1–M7, F1–F2; M3, M5 and M7 are listed under Group 2). Batch concerns (per-run labels, per-model context limits, cost, resume, Ctrl+C between tasks) live in `eval/runner.py`, not in a mode (R1–R5).
+Option 2, as specified in [0008](0008-eval.md) § Rules (M1–M7, F1–F2). Batch concerns (per-run labels, per-model context limits, cost, resume, Ctrl+C between tasks) live in `eval/runner.py`, not in a mode (R1–R5).
 
 ## Consequences
 

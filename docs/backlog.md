@@ -14,25 +14,25 @@ What's done, what's next, and ideas for later. When something is picked up, it g
 
 ## Now
 
-Nothing in progress. Skills are next.
+**Observability:** all 7 tasks are built. A real run's tokens match the Claude Console. Next is the pull request. Skipped for now: a real run with `--trace`, and a replay. [0009](decisions/0009-observability.md) § Tasks
 
 ## Next
 
 | Feature | What it is | To decide first |
 |---|---|---|
+| **The eval** (`coding-agent eval`): 50 real GitHub issues from SWE-bench, with pass rate and cost | It shows how good the agent is, and whether later features help. Fully planned: [0008](decisions/0008-eval.md) | Whether to add the `swebench` package, for the eval only |
 | **Skills** | Saved instructions in a `SKILL.md`, run by typing `/name` or picked by Claude. Ported from the CodeCrafters repo | Where they load from. `SPEC.md` says nothing in the target repo may configure the agent; `~/.coding-agent/skills/` would keep that rule |
 | **Subagents** | An `Agent` tool that hands a task to a fresh conversation and gets a report back. Ported from the CodeCrafters repo | How a subagent shares the parent's container, limits and cost |
+| **Research: memory and long-running tasks** | How the agent can keep working past one context window (history summaries), resume a stopped run, go past 50 model calls, and remember useful facts between runs. The result is a decision note, not code. After the eval, which shows how often runs hit these limits | What may be remembered, and where it's stored. Nothing in the target repo may configure the agent, and saved notes could carry injected instructions into later runs |
 
 ## Later
 
 | Feature | Notes |
 |---|---|
-| **The eval** (`coding-agent eval`, Phase 1): 50 SWE-bench tasks, with pass rate and cost | Fully planned: [0008](decisions/0008-eval.md), [SPEC-Phase1.md](SPEC-Phase1.md) |
-| Follow-up tasks in one session, todo lists, project instruction files, history summaries | Phase 2 |
+| Follow-up tasks in one session, todo lists, project instruction files | Phase 2 |
 | Branch and commit on your repo, network access per command, auto-approve rules | Phase 3 |
-| MCP, session resume, a full-screen terminal interface | Phase 4 |
+| MCP, a full-screen terminal interface | Phase 4 |
 | Bigger limits than 10,000 characters for `read_file` and command output | Fewer calls on medium-sized files, but the context fills faster. The eval should pick the number ([0004](decisions/0004-read-file.md)) |
-| Make the limit of 50 model calls an option | Long tasks may need more, and a cheap trial fewer |
 | Save long command output to a file in the container, so Claude can read the middle | Today the middle is lost, and Claude has to run the command again |
 | Refuse to edit or replace a file Claude hasn't read, or that changed since | Stops Claude overwriting something it never saw. Needs memory between tool calls. A smaller step: `write_file` says whether it created or replaced the file |
 | Let Claude undo its changes to one file | It has no git in the workspace, so it can't restore the original. You can only apply or discard the whole diff |

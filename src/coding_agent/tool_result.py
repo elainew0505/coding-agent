@@ -10,6 +10,9 @@ from dataclasses import dataclass
 class ToolResult:
     content: str
     is_error: bool = False
+    # For the trajectory's steps only; Claude is sent just the two above.
+    exit_code: int | None = None  # run_command, when the command ran
+    cut: bool = False  # Claude got less than it asked for, because of a size limit
 
 
 def invalid_input(error):

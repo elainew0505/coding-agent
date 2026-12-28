@@ -18,13 +18,13 @@ import sys
 
 import pytest
 
-from coding_agent.__main__ import USAGE, main, parse_args
+from coding_agent.__main__ import USAGE, agent_version, main, parse_args, summary
 from coding_agent.agent import Run, review, write_trajectory
 from coding_agent.config import MODEL, TOOL_SET
 from coding_agent.prompts import SYSTEM_PROMPTS
 from coding_agent.sandbox import Diff
 
-from fakes import BROKEN, FIXED, answering, reply
+from fakes import BROKEN, FIXED, FakeModel, answering, reply
 
 
 def fix_patch(repo):
@@ -139,10 +139,84 @@ def test_trajectory_records_the_bash_sets_own_system_prompt(repo):
     assert data["system"] == SYSTEM_PROMPTS["bash"]
 
 
+def test_trajectory_holds_the_steps(repo):
+    step = {"model": "claude-haiku-5-5", "cost_usd": 0.25}
+    run = Run(messages=[], stop_reason="done", steps=[step, step])
+    data = json.loads(write_trajectory(repo, "t", run, "applied").read_text())
+    assert data["steps"] == [step, step]
+    assert data["cost_usd"] == 0.5
+
+
 def test_trajectory_is_written_even_if_the_run_never_started(repo):
     data = json.loads(write_trajectory(repo, "t", None, "not reviewed").read_text())
     assert data["stop_reason"] == "not started"
     assert data["messages"] == []
+    assert data["steps"] == []
+    assert data["cost_usd"] == 0
+
+
+def test_trajectory_holds_the_runs_time_and_the_version(repo):
+    run = Run(messages=[], stop_reason="done", seconds=4.2)
+    version = {"package": "1.0", "commit": "abc", "uncommitted_changes": False}
+    data = json.loads(write_trajectory(repo, "t", run, "applied", version=version).read_text())
+    assert data["seconds"] == 4.2
+    assert data["version"] == version
+
+
+# --- which version ran -------------------------------------------------------
+
+
+def head(repo):
+    return git(repo, "rev-parse", "HEAD").strip()
+
+
+def git(repo, *args):
+    command = ["git", "-C", str(repo), *args]
+    return subprocess.run(command, capture_output=True, check=True, text=True).stdout
+
+
+def test_version_is_the_commit_of_the_given_code(repo):
+    found = agent_version(repo / "app.py")
+    assert found["commit"] == head(repo)
+    assert found["uncommitted_changes"] is False
+    assert found["package"]
+
+
+def test_version_notes_changed_and_new_code(repo):
+    (repo / "sub" / "code.py").write_text("new = 1\n")  # not in git yet, but Python would run it
+    assert agent_version(repo / "app.py")["uncommitted_changes"] is True
+    (repo / "sub" / "code.py").unlink()
+    (repo / "app.py").write_text("changed = 1\n")
+    assert agent_version(repo / "app.py")["uncommitted_changes"] is True
+
+
+def test_version_without_git_has_no_commit(tmp_path):
+    (tmp_path / "app.py").touch()
+    found = agent_version(tmp_path / "app.py")
+    assert (found["commit"], found["uncommitted_changes"]) == (None, None)
+    assert found["package"]
+
+
+def test_version_is_never_the_commit_of_a_repo_it_is_only_installed_in(repo):
+    # e.g. my-project/.venv/lib/.../coding_agent: git there answers for my-project.
+    assert agent_version(repo / "ignored.txt")["commit"] is None
+
+
+# --- the summary line --------------------------------------------------------
+
+
+def test_the_summary_line_shows_time_and_cost():
+    run = Run(messages=[], stop_reason="done", calls=2, seconds=4.24, steps=[{"cost_usd": 0.00123}])
+    run.usage = {"input_tokens": 4150, "output_tokens": 215}
+    assert summary(run) == (
+        "Stop: done · 2 model calls · 4.2s · about $0.0012 · 4,150 input / 215 output tokens"
+    )
+
+
+def test_the_summary_line_says_when_the_cost_is_unknown():
+    run = Run(messages=[], stop_reason="done", calls=1, seconds=1.0, steps=[{"cost_usd": None}])
+    assert "cost unknown" in summary(run)
+    assert "$" not in summary(run)
 
 
 # --- the command -------------------------------------------------------------
@@ -160,7 +234,7 @@ def test_usage_error_for_a_bad_command_line(argv, capsys):
 
 
 def test_the_default_tool_set_is_all():
-    assert parse_args(["fix it"]) == (MODEL, "all", "fix it")
+    assert parse_args(["fix it"]) == (MODEL, "all", False, "fix it")
     assert TOOL_SET == "all"
 
 
@@ -175,13 +249,21 @@ def test_the_default_tool_set_is_all():
 def test_bash_only_picks_the_bash_set_in_any_order(argv):
     parsed = parse_args(argv)
     assert parsed is not None
-    model_name, tool_set, task = parsed
+    model_name, tool_set, trace, task = parsed
+    assert not trace
     assert (tool_set, task) == ("bash", "fix it")
     assert model_name == ("claude-opus-5-5" if "--model" in argv else MODEL)
 
 
-def test_the_usage_line_names_bash_only():
+def test_trace_is_off_unless_asked_for_and_goes_with_the_other_options():
+    assert parse_args(["--trace", "fix it"]) == (MODEL, "all", True, "fix it")
+    assert parse_args(["--bash-only", "--trace", "fix it"]) == (MODEL, "bash", True, "fix it")
+    assert parse_args(["--trace"]) is None
+
+
+def test_the_usage_line_names_the_options():
     assert "--bash-only" in USAGE
+    assert "--trace" in USAGE
 
 
 def test_outside_a_repo_is_an_error(tmp_path, monkeypatch, capsys):
@@ -202,6 +284,21 @@ def test_missing_api_key_fails_before_docker_starts(repo, monkeypatch, capsys):
     assert main(["fix it"]) == 1
     assert "ANTHROPIC_API_KEY" in capsys.readouterr().err
     assert not (repo / ".agent" / "trajectories").exists()  # nothing ran, nothing to save
+
+
+def test_trace_without_its_packages_says_how_to_install_them(repo, monkeypatch, capsys):
+    monkeypatch.chdir(repo)
+    monkeypatch.setitem(sys.modules, "openinference", None)  # importing it now fails
+    monkeypatch.setitem(sys.modules, "openinference.instrumentation", None)
+
+    def no_docker(*_args):
+        raise AssertionError("started a container")
+
+    monkeypatch.setattr("coding_agent.__main__.Sandbox", no_docker)
+    assert main(["--trace", "fix it"], model=FakeModel()) == 1
+    err = capsys.readouterr().err
+    assert "uv tool install --editable '.[trace]'" in err
+    assert "uv sync --extra trace" in err
 
 
 # --- run by hand -------------------------------------------------------------

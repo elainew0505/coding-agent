@@ -9,15 +9,18 @@ agent.py - the agent loop, the review, and the trajectory.
 """
 
 import json
+import time
 from dataclasses import dataclass, field
 from datetime import datetime
 
 import anthropic
 
 from coding_agent.config import CONTEXT_THRESHOLD, MAX_CALLS, MODEL, TOOL_SET
+from coding_agent.cost import call_cost, total_cost
 from coding_agent.prompts import SYSTEM_PROMPTS, first_message
 from coding_agent.sandbox import apply_patch
 from coding_agent.tools import Tools, definitions
+from coding_agent.tracing import OFF
 
 PREVIEW_LINES = 5  # lines of each command's output shown to the user (§ Output)
 
@@ -41,6 +44,8 @@ class Run:
     detail: str = ""  # a human-readable line about why it stopped, if not "done"
     calls: int = 0
     usage: dict = field(default_factory=lambda: {"input_tokens": 0, "output_tokens": 0})
+    steps: list = field(default_factory=list)  # one per reply, from _step; never sent to Claude
+    seconds: float = 0.0  # the loop's whole time; your review isn't counted
 
     @classmethod
     def for_task(cls, task):
@@ -57,7 +62,26 @@ def input_tokens(usage):
     )
 
 
-def run_task(run, model, sandbox, out=print):
+def _step(reply, seconds):
+    """What one call to Claude took, for the trajectory (§ Trajectory)."""
+    usage = reply.usage
+    return {
+        "model": reply.model,  # the one that answered: a fallback can differ from the one asked
+        "seconds": round(seconds, 3),
+        "tokens": {
+            "fresh": usage.input_tokens,
+            "cache_read": usage.cache_read_input_tokens or 0,
+            "cache_write": usage.cache_creation_input_tokens or 0,
+            "output": usage.output_tokens,
+        },
+        "context_tokens": input_tokens(usage),
+        "cost_usd": call_cost(reply),
+        "stop_reason": reply.stop_reason,
+        "tools": [],  # filled in by _run_tool as each call runs
+    }
+
+
+def run_task(run, model, sandbox, out=print, tracing=OFF):
     """Work on the task in `run` (from Run.for_task) until the model stops or
     a limit is hit. Returns the same Run, which is updated as it goes, so the
     caller still has the history if something unexpected crashes.
@@ -65,8 +89,17 @@ def run_task(run, model, sandbox, out=print):
     Never raises for API errors or Ctrl+C: both end the task, and the caller
     goes to review either way (D6).
     """
+    started = time.monotonic()
+    try:
+        return _loop(run, model, sandbox, out, tracing)
+    finally:
+        run.seconds = round(time.monotonic() - started, 3)
+
+
+def _loop(run, model, sandbox, out, tracing):
     tools = Tools(sandbox, model.tool_set)  # bound to the sandbox once
     while run.calls < MAX_CALLS:  # L4
+        started = time.monotonic()
         try:
             reply = model.query(run.messages)
         except KeyboardInterrupt:  # L8: a reply still streaming is dropped
@@ -74,6 +107,7 @@ def run_task(run, model, sandbox, out=print):
         except anthropic.APIError as e:  # L6: after the SDK's own retries
             return _stop(run, "api_error", f"API error: {e}")
 
+        run.steps.append(_step(reply, time.monotonic() - started))
         run.calls += 1
         run.usage["input_tokens"] += input_tokens(reply.usage)
         run.usage["output_tokens"] += reply.usage.output_tokens
@@ -90,7 +124,9 @@ def run_task(run, model, sandbox, out=print):
 
         try:
             results = [
-                _run_tool(block, tools, out) for block in reply.content if block.type == "tool_use"
+                _run_tool(block, tools, out, run.steps[-1]["tools"], tracing)
+                for block in reply.content
+                if block.type == "tool_use"
             ]
         except KeyboardInterrupt:  # L8: the sandbox already killed the command
             return _stop(run, "interrupted", "Stopped by Ctrl+C.")
@@ -115,10 +151,34 @@ def _call_line(name, tool_input):
     return line.replace("\n", "\\n")  # a newline in a path must not fake a second line
 
 
-def _run_tool(block, tools, out):
-    """Run one tool_use block and turn the outcome into a tool_result block."""
+def _run_tool(block, tools, out, record, tracing):
+    """Run one tool_use block and turn the outcome into a tool_result block.
+    Adds what it took to `record`, the step's list of tools."""
     out(visible(_call_line(block.name, block.input)))
-    result = tools.call(block.name, block.input)
+    # Added before the call, so Ctrl+C or a crash leaves it here as "interrupted".
+    entry = {
+        "id": block.id,
+        "name": block.name,
+        "seconds": 0.0,
+        "status": "interrupted",
+        "exit_code": None,
+        "result_chars": 0,
+        "cut": False,
+    }
+    record.append(entry)
+    started = time.monotonic()
+    try:
+        with tracing.span("tool", block.name, block.input) as finish:
+            result = tools.call(block.name, block.input)
+            finish(result.content, error="tool error" if result.is_error else None)
+    finally:
+        entry["seconds"] = round(time.monotonic() - started, 3)
+    entry.update(
+        status="error" if result.is_error else "ok",
+        exit_code=result.exit_code,
+        result_chars=len(result.content),
+        cut=result.cut,
+    )
     lines = result.content.splitlines()
     if lines and lines[0].startswith("exit_code:"):
         lines = lines[1:]
@@ -177,7 +237,7 @@ def review(diff, root, ask=None, out=print):
 # --- trajectory (§ Trajectory) -----------------------------------------------
 
 
-def write_trajectory(root, task, run, outcome, model=MODEL, tool_set=TOOL_SET):
+def write_trajectory(root, task, run, outcome, model=MODEL, tool_set=TOOL_SET, version=None):
     """Save the run to .agent/trajectories/<timestamp>.json and return the path.
 
     Holds the request settings, every message and the result. Never the API
@@ -187,6 +247,7 @@ def write_trajectory(root, task, run, outcome, model=MODEL, tool_set=TOOL_SET):
     path = _agent_file(root, "trajectories", "json")
     data = {
         "task": task,
+        "version": version,  # which coding-agent ran
         "model": model,
         "system": SYSTEM_PROMPTS[tool_set],
         "tool_set": tool_set,
@@ -196,6 +257,9 @@ def write_trajectory(root, task, run, outcome, model=MODEL, tool_set=TOOL_SET):
         "detail": run.detail,
         "calls": run.calls,
         "usage": run.usage,
+        "cost_usd": total_cost(run.steps),
+        "seconds": run.seconds,
+        "steps": run.steps,
         "outcome": outcome,
     }
     path.write_text(json.dumps(data, indent=2, default=_jsonable))

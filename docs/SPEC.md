@@ -209,7 +209,7 @@ Known limitations, accepted for now (none can change your repo without the revie
 ## Output
 
 - Print each command as `$ <command>` and each file tool call as one line (T6), with the first 5 lines of its output, and Claude's text when a reply arrives (text isn't streamed token by token: on Opus 5.5 the notes between tool calls come back as hidden thinking, so there would be little to show)
-- At the end, print the stop reason and token usage (input and output)
+- At the end, print one line with the stop reason, model calls, time, estimated cost and token usage (input and output), e.g. `Stop: done · 2 model calls · 4.2s · about $0.0012 · 4,150 input / 215 output tokens`
 - Everything printed that came from the model or the sandbox (Claude's text, commands, output previews, the diff) shows control characters and bidi overrides as escapes (`\x1b`, `\u202e`). Printed raw, they could move the cursor or erase lines, so a file the model wrote could hide part of the diff you approve
 
 ## System prompt
@@ -234,24 +234,41 @@ The first user message holds the task and the facts of this mode, so `system` an
 ## Trajectory
 
 - At the end of every run (in the same `finally` as S6), write one JSON file to `.agent/trajectories/<timestamp>.json` on the host: the task, tool set name, system prompt, tool definitions, full message history, total usage and stop reason. If the harness crashes mid-task, the history so far is still written, with stop reason `crashed`
+- `steps` in that file has one entry per reply from Claude: the model that answered, seconds (including any retries by the SDK), tokens (`fresh`, `cache_read`, `cache_write`, `output`), `context_tokens` (all the input, cached or not), `cost_usd`, stop reason and `tools`. A call that got no reply has no entry. Steps are never sent to Claude ([0009](decisions/0009-observability.md))
+- `tools` has one entry per tool call that started: its id and name, seconds, `status`, `exit_code` (commands only), `result_chars` and `cut`. `status` is `ok`, `error` (what Claude was told with `is_error`) or `interrupted` (Ctrl+C or a crash); a command that exits non-zero is `ok` (L7). `cut` means Claude got less than it asked for because of a size limit; it is set for `run_command` and `read_file`
+- `cost_usd`, for each call and for the whole run, is an estimate in dollars from the prices in `config.py`. It counts every attempt when a fallback model takes over from a refusal, and is `null` when a model that ran has no price there
+- `seconds` is the time the loop took, without your review. `version` says which `coding-agent` ran: its package version, the commit of its own code (never the target repo's) and whether its Python files had uncommitted changes. An install that git doesn't track has no commit
 - Never write the API key
+
+## Tracing
+
+`--trace` also sends the run to [Phoenix](https://arize.com/docs/phoenix), a viewer that runs on this computer ([0009](decisions/0009-observability.md)). Off by default; its packages are the optional `trace` extra.
+
+- One span for the run (the task in, the stop reason out), and inside it one per Claude call and one per tool call (its input in, the result Claude got out)
+- A tool call is marked as an error when Claude was told `is_error`, or when it was interrupted
+- Spans go only to `http://127.0.0.1:6006`. No environment variable or proxy setting can redirect them
+- If Phoenix isn't running, the run says so once and goes on without it. If it stops or hangs during a run, the end waits at most 5 seconds and says that what Phoenix shows may be incomplete
+- Without the extra's packages, `--trace` says how to install them and stops before Docker starts
+- Never the API key
 
 ## Project layout
 
 ```
-pyproject.toml    # uv project; deps: anthropic, pydantic; dev: pytest, ruff, pyright
+pyproject.toml    # uv project; deps: anthropic, pydantic; extra: trace; dev: pytest, ruff, pyright
 uv.lock
 Dockerfile        # agent image
 src/coding_agent/
   __main__.py     # entry point for the `coding-agent` command
   agent.py        # agent loop, review prompt, trajectory
   model.py        # Model.query: the one place that calls the Anthropic API
+  tracing.py      # --trace: spans for Phoenix
+  cost.py         # what a call and a run cost, from the prices in config.py
   sandbox.py      # start, copy_in, exec, diff, cleanup
   tools.py        # run_command, and the tool sets
   file_tools.py   # read_file, write_file, edit_file: input models, input_schema constants, handlers
   tool_result.py  # what every tool returns
   prompts.py      # system prompts, first message, tool descriptions
-  config.py       # model, limits, timeouts, image name, copy-in deny list
+  config.py       # model, prices, limits, timeouts, image name, copy-in deny list
 tests/            # unit tests, one file per module; fakes.py holds the shared stand-ins
   e2e/            # tests that start a real container, by area: sandbox, tools, cli, program, live
 ```

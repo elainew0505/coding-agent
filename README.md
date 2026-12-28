@@ -47,7 +47,7 @@ coding-agent --bash-only "Some tests fail. Find the bug and fix it."
 - **At the end** you see a summary of the changed files, then the full diff, then `[a]pply / [d]iscard?`. `a` applies; `d`, Ctrl+C or Ctrl+D discards; anything else asks again. Control characters in the diff (which could hide lines on screen) are shown as escapes like `\x1b`. If the diff no longer applies (you changed the same lines meanwhile), the patch is saved to `.agent/patches/` instead.
 - **Ctrl+C** during the task stops it and still takes you to the review, so partial work isn't lost.
 - **Limits:** 50 model calls, a 60-second default per command (300 at most), and a context backstop. All settings are in [`src/coding_agent/config.py`](src/coding_agent/config.py).
-- **Every run** is saved as JSON in `.agent/trajectories/`: the task, every message and command, token usage and the outcome.
+- **Every run** is saved as JSON in `.agent/trajectories/`: the task, every message and command, the outcome, and the time, tokens and estimated cost of each step. The last line of a run shows the totals.
 
 This MVP's image only contains what the toy repo's (`~/code/toy-repo`) tests need (pytest). On other repos, Claude can read and edit code, but test commands that need other packages will fail.
 
@@ -59,6 +59,35 @@ No API key, no cost: a scripted demo copies the current repo into the sandbox, r
 cd ~/code/toy-repo
 uv run --project ~/code/coding-agent python -m coding_agent.sandbox
 ```
+
+### See a run step by step (optional)
+
+`--trace` also sends a run to [Phoenix](https://arize.com/docs/phoenix), a free viewer that runs on your own computer. It shows each call to Claude and each tool call: what went in, what came out, the time and the tokens.
+
+Install the extra packages, and start Phoenix once (about a 330 MB download):
+
+```bash
+cd ~/code/coding-agent
+uv tool install --editable '.[trace]'
+
+docker run -d --name phoenix -p 127.0.0.1:6006:6006 \
+  -v phoenix-data:/data -e PHOENIX_WORKING_DIR=/data \
+  -e PHOENIX_ALLOW_EXTERNAL_RESOURCES=false \
+  -e PHOENIX_ENABLE_AUTH=false \
+  -e PHOENIX_DISABLE_AGENT_ASSISTANT=true \
+  -e OPENSSL_armcap=0 \
+  arizephoenix/phoenix:23.3.0
+```
+
+Then add `--trace` to a run, and open <http://localhost:6006>:
+
+```bash
+coding-agent --trace "Some tests fail. Find the bug and fix it."
+```
+
+- **Start and stop:** `docker stop phoenix` and `docker start phoenix`. If it isn't running, the agent says so and works as usual.
+- **Privacy:** runs hold your code. They go only to your computer and stay there until you delete them, but there is no login, so any program on your computer can read them. To delete everything: `docker rm -f phoenix && docker volume rm phoenix-data`.
+- **Cost:** looking is free. **Replaying a Claude call in Phoenix is a new, paid call**, and needs an API key entered there: use a separate key with a low spending limit. It resends that one call; it doesn't run the tools or continue the run.
 
 ## Security model, in plain terms
 
@@ -75,7 +104,7 @@ The container is the safety boundary; there are no per-command approval prompts 
 
 ```bash
 uv run pytest                   # unit + Docker tests; no network, no cost
-uv run pytest --ignore tests/e2e  # unit tests only: about a second, no Docker
+uv run pytest --ignore tests/e2e  # unit tests only: a few seconds, no Docker
 uv run ruff check . && uv run ruff format .
 uv run pyright
 ```

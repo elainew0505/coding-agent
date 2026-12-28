@@ -16,6 +16,7 @@ Or by hand:
   uv run python tests/e2e/test_program_e2e.py --list      # list the test names
 """
 
+import json
 import os
 import subprocess
 import sys
@@ -23,9 +24,8 @@ from pathlib import Path
 
 import pytest
 
-from fake_api import FakeAnthropic  # tests/e2e/fake_api.py
-
 sys.path.insert(0, str(Path(__file__).parents[1]))  # tests/, so this also runs by hand
+from fake_api import FakeAnthropic  # tests/fake_api.py
 from fakes import BROKEN, FIXED, reply
 
 
@@ -83,6 +83,23 @@ def test_by_default_haiku_gets_all_four_tools_and_the_task(api, run_program):
     assert request["messages"][0]["content"].endswith("\n\nlook around")
     assert "Nothing to do." in done.stdout
     assert "No file changes." in done.stdout
+
+
+def test_the_saved_run_has_its_time_cost_and_the_agents_own_version(api, run_program, repo):
+    api.script(reply("ls"), reply(text="Nothing to do."))
+    done = run_program("look around")
+    assert done.returncode == 0, done.stderr
+    assert "2 model calls" in done.stdout
+    assert "about $0.00" in done.stdout
+    [path] = (repo / ".agent" / "trajectories").glob("*.json")
+    data = json.loads(path.read_text())
+    [tool] = data["steps"][0]["tools"]
+    assert 0 < tool["seconds"] < data["seconds"]
+    assert data["cost_usd"] > 0
+    here = Path(__file__).parent
+    command = ["git", "-C", str(here), "rev-parse", "HEAD"]
+    head = subprocess.run(command, capture_output=True, check=True, text=True).stdout
+    assert data["version"]["commit"] == head.strip()  # not the commit of `repo`
 
 
 def test_bash_only_sends_run_command_alone(api, run_program):

@@ -79,6 +79,7 @@ class CommandResult:
     exit_code: int
     output: str  # stdout and stderr combined, capped
     timed_out: bool = False  # stopped by the timeout (the tool marks this is_error)
+    cut: bool = False  # the output was over the cap, so its middle is missing
 
     def __str__(self):
         return f"exit_code: {self.exit_code}\n{self.output}"
@@ -224,12 +225,15 @@ class _CappedOutput:
             self._add(self._decoder.decode(chunk))
         self._add(self._decoder.decode(b"", final=True))
 
+    @property
+    def dropped(self):
+        return self.total - len(self.head) - len(self.tail)
+
     def text(self):
-        dropped = self.total - len(self.head) - len(self.tail)
-        if dropped <= 0:
+        if not self.dropped:
             return self.head + self.tail
         return (
-            f"{self.head}\n[truncated {dropped} chars. To see them, if the command is safe to "
+            f"{self.head}\n[truncated {self.dropped} chars. To see them, if the command is safe to "
             f"repeat, run it again with `> /tmp/out.txt 2>&1` and search that file]\n{self.tail}"
         )
 
@@ -406,7 +410,7 @@ class Sandbox:
             proc.kill()
             proc.wait()
             reader.join(5)
-            return CommandResult(124, out.text() + note, timed_out=True)
+            return CommandResult(124, out.text() + note, timed_out=True, cut=out.dropped > 0)
         except KeyboardInterrupt:
             self.kill_all()
             proc.kill()
@@ -418,7 +422,7 @@ class Sandbox:
         timed_out = proc.returncode == 124 and time.monotonic() - started >= timeout
         if timed_out:
             output += note
-        return CommandResult(proc.returncode, output, timed_out=timed_out)
+        return CommandResult(proc.returncode, output, timed_out=timed_out, cut=out.dropped > 0)
 
     # --- file access for the file tools (T2-T4) ----------------------------
 

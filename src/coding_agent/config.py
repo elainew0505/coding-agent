@@ -12,6 +12,29 @@ MAX_TOKENS = 64_000  # per reply; needs streaming (L1)
 MAX_RETRIES = 3  # SDK retries on API errors (its default is 2)
 TOOL_SET = "all"  # run_command and the file tools; "bash" (--bash-only) is run_command alone
 
+# --- prices (cost.py) --------------------------------------------------------
+# Dollars per million tokens: (fresh input, cache write, cache read, output). Cache writes are
+# the 5-minute kind, which is what model.py asks for. Checked on 2026-12-26 against
+# https://platform.claude.com/docs/en/about-claude/pricing
+PRICES = {
+    "claude-haiku-5-5": (0.10, 0.125, 0.01, 0.50),
+    "claude-sonnet-5-6": (2, 2.50, 0.10, 10),
+    "claude-sonnet-5-5": (2, 2.50, 0.10, 10),
+    "claude-sonnet-5": (2, 2.50, 0.20, 10),
+    "claude-opus-5-6": (4, 5, 0.20, 20),
+    "claude-opus-5-5": (4, 5, 0.20, 20),
+    "claude-opus-5": (5, 6.25, 0.50, 25),
+    "claude-opus-4-8": (5, 6.25, 0.50, 25),
+    "claude-fable-5-2": (8, 10, 0.20, 40),
+    "claude-fable-5-1": (10, 12.50, 0.25, 50),
+    "claude-fable-5": (10, 12.50, 1, 50),
+}
+# A call with more input than this, cached or not, pays these prices for all its tokens.
+LONG_PROMPT_PRICES = {"claude-haiku-5-5": (100_000, (0.50, 0.625, 0.05, 2.50))}
+
+# --- tracing (--trace) -------------------------------------------------------
+PHOENIX_URL = "http://127.0.0.1:6006"  # this computer only: spans hold your code
+
 # --- loop limits (L4, L5) ----------------------------------------------------
 MAX_CALLS = 50  # model calls per run
 CONTEXT_THRESHOLD = 150_000  # input tokens; above this the task stops and goes to review

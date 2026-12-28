@@ -172,7 +172,13 @@ def read_file(tool_input, sandbox):
         )
     else:
         footer = f"[lines {start}-{last} of {total}]"
-    return ToolResult("\n".join(rows) + "\n" + footer)
+
+    less_than_asked = (
+        last < end  # the output cap
+        or (cut and (args.end_line is None or args.end_line > total))  # the read cap
+        or any(len(line) > FILE_LINE_CHARS for line in lines[start - 1 : last])
+    )
+    return ToolResult("\n".join(rows) + "\n" + footer, cut=less_than_asked)
 
 
 # --- write_file (SPEC.md T4) ----------------------------------------------------

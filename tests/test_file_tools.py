@@ -163,6 +163,20 @@ def test_a_file_longer_than_the_read_cap_says_so_and_points_to_run_command(monke
     assert "line 3" not in out.content  # the half line at the cut is dropped
 
 
+def test_cut_means_claude_got_less_than_it_asked_for(monkeypatch):
+    def cut(content, **lines):
+        return read_file({"path": "a", **lines}, FakeSandbox(files={"a": content})).cut
+
+    assert not cut(b"one\ntwo\nthree\n")
+    assert not cut(b"one\ntwo\nthree\n", end_line=2)  # it asked for only two lines
+    assert cut(b"x" * 80 + b"\n" + b"y" * (FILE_LINE_CHARS + 1))  # one long line
+    assert cut(b"some words\n" * FILE_OUTPUT_CHARS)  # the output cap
+    monkeypatch.setattr(file_tools, "FILE_MAX_BYTES", 12)
+    assert cut(b"one\ntwo\nthree\nfour\n")  # the read cap
+    assert cut(b"one\ntwo\nthree\nfour\n", end_line=4)
+    assert not cut(b"one\ntwo\nthree\nfour\n", end_line=2)
+
+
 def test_a_start_line_past_the_read_cap_is_not_reported_as_past_the_end(monkeypatch):
     monkeypatch.setattr(file_tools, "FILE_MAX_BYTES", 20)
     out, _ = read({"big": lines_file(5000)}, {"path": "big", "start_line": 50})

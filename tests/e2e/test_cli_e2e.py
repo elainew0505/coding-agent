@@ -14,6 +14,7 @@ Or by hand:
 import json
 import subprocess
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -105,6 +106,33 @@ def test_ctrl_c_mid_task_still_reviews_and_cleans_up(image, repo, monkeypatch):
     data = only_trajectory(repo)
     assert (data["stop_reason"], data["outcome"]) == ("interrupted", "discarded")
     assert no_containers_left()
+
+
+def test_trace_opens_a_span_around_the_run_and_closes_tracing(image, repo, monkeypatch):
+    seen = []
+
+    class Recorder:  # stands in for tracing.Tracing, so this needs no extra packages
+        @contextmanager
+        def span(self, kind, name, given):
+            seen.append(("open", kind, name, given))
+            yield lambda output, error=None: seen.append(("finish", name))
+
+        def close(self):
+            seen.append(("close",))
+
+    monkeypatch.chdir(repo)
+    monkeypatch.setattr("coding_agent.__main__.start", Recorder)
+    assert (
+        main(["--trace", "look"], model=FakeModel(reply("ls"), reply(text="Done.")), image=image)
+        == 0
+    )
+    assert seen == [
+        ("open", "agent", "run", "look"),
+        ("open", "tool", "run_command", {"command": "ls"}),
+        ("finish", "run_command"),
+        ("finish", "run"),
+        ("close",),
+    ]
 
 
 def test_crash_mid_task_still_cleans_up_and_keeps_the_history(image, repo, monkeypatch):
