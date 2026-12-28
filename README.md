@@ -60,6 +60,35 @@ cd ~/code/toy-repo
 uv run --project ~/code/coding-agent python -m coding_agent.sandbox
 ```
 
+### See a run step by step (optional)
+
+`--trace` also sends a run to [Phoenix](https://arize.com/docs/phoenix), a free viewer that runs on your own computer. It shows each call to Claude and each tool call: what went in, what came out, the time and the tokens.
+
+Install the extra packages, and start Phoenix once (about a 330 MB download):
+
+```bash
+cd ~/code/coding-agent
+uv tool install --editable '.[trace]'
+
+docker run -d --name phoenix -p 127.0.0.1:6006:6006 \
+  -v phoenix-data:/data -e PHOENIX_WORKING_DIR=/data \
+  -e PHOENIX_ALLOW_EXTERNAL_RESOURCES=false \
+  -e PHOENIX_ENABLE_AUTH=false \
+  -e PHOENIX_DISABLE_AGENT_ASSISTANT=true \
+  -e OPENSSL_armcap=0 \
+  arizephoenix/phoenix:23.3.0
+```
+
+Then add `--trace` to a run, and open <http://localhost:6006>:
+
+```bash
+coding-agent --trace "Some tests fail. Find the bug and fix it."
+```
+
+- **Start and stop:** `docker stop phoenix` and `docker start phoenix`. If it isn't running, the agent says so and works as usual.
+- **Privacy:** runs hold your code. They go only to your computer and stay there until you delete them, but there is no login, so any program on your computer can read them. To delete everything: `docker rm -f phoenix && docker volume rm phoenix-data`.
+- **Cost:** looking is free. **Replaying a Claude call in Phoenix is a new, paid call**, and needs an API key entered there: use a separate key with a low spending limit. It resends that one call; it doesn't run the tools or continue the run.
+
 ## Security model, in plain terms
 
 The container is the safety boundary; there are no per-command approval prompts ([0001](docs/decisions/0001-sandbox-instead-of-approvals.md), [0002](docs/decisions/0002-copy-in-diff-out.md)).
@@ -75,7 +104,7 @@ The container is the safety boundary; there are no per-command approval prompts 
 
 ```bash
 uv run pytest                   # unit + Docker tests; no network, no cost
-uv run pytest --ignore tests/e2e  # unit tests only: about a second, no Docker
+uv run pytest --ignore tests/e2e  # unit tests only: a few seconds, no Docker
 uv run ruff check . && uv run ruff format .
 uv run pyright
 ```

@@ -1,7 +1,7 @@
 # 0009: See what each step did and cost
 
-- **Status:** accepted; Tasks 1–6 implemented (commits under Tasks), Task 7 to do
-- **Date:** 2026-12-26; decisions made while building added 2026-12-27
+- **Status:** accepted; implemented, except one real run by the user (Review A and Task 7)
+- **Date:** 2026-12-26; decisions made while building added 2026-12-27 and 2026-12-28
 - **Rules:** [SPEC.md](../SPEC.md) § Output, § Trajectory and § Tracing
 - **Code:** `src/coding_agent/agent.py`, `cost.py`, `tracing.py`, `__main__.py`; prices in `config.py`
 - **Tests:** `tests/test_agent.py`, `tests/test_cost.py`, `tests/test_tracing.py`, `tests/test_main.py`, `tests/e2e/test_program_e2e.py`
@@ -45,10 +45,13 @@ Run: "Fix the failing test"        we add this
 docker run -d --name phoenix -p 127.0.0.1:6006:6006 \
   -v phoenix-data:/data -e PHOENIX_WORKING_DIR=/data \
   -e PHOENIX_ALLOW_EXTERNAL_RESOURCES=false \
+  -e PHOENIX_ENABLE_AUTH=false \
+  -e PHOENIX_DISABLE_AGENT_ASSISTANT=true \
+  -e OPENSSL_armcap=0 \
   arizephoenix/phoenix:23.3.0
 ```
 
-Then open `http://localhost:6006`. Stop it with `docker stop phoenix`, and start it again with `docker start phoenix`. The image is about a 330 MB download. This command hasn't been run yet; Task 7 checks it.
+Then open `http://localhost:6006`. Stop it with `docker stop phoenix`, and start it again with `docker start phoenix`. The image is about a 330 MB download. Checked on 2026-12-28 on an M4 Mac with Docker Desktop 4.36: only this computer can open the page, and saved runs survive a restart.
 
 ## Questions decided
 
@@ -58,6 +61,10 @@ Then open `http://localhost:6006`. Stop it with `docker stop phoenix`, and start
 | Does it cost anything? | No. Only the free version you run yourself, with no account | It has no paid features. The hosted products aren't used |
 | Where does the data go? | Only to this computer. The address is fixed to `127.0.0.1` in the code, and environment variables and proxy settings are ignored | Traces hold your code. Before this, `HTTP_PROXY` alone sent them to another address: a test showed it |
 | Can Phoenix itself reach the internet? | It makes no requests of its own (`PHOENIX_ALLOW_EXTERNAL_RESOURCES=false`), and only this computer can open its page (`127.0.0.1`) | This also turns off its usage analytics. A replay still calls Claude |
+| Does Phoenix ask for a login? | No (`PHOENIX_ENABLE_AUTH=false`) | Only this computer can open it. Phoenix skips the login by itself when it runs outside Docker; inside, it can't tell, and it refused our runs |
+| Is Phoenix's AI assistant on? | No (`PHOENIX_DISABLE_AGENT_ASSISTANT=true`) | We don't use it, and it comes with a bash tool |
+| Why `OPENSSL_armcap=0`? | Without it, Phoenix crashes at startup on an M4 Mac (exit code 132) | Its encryption library uses a chip instruction that doesn't work in Docker there. The setting makes it use plain code, which is slower but works the same |
+| Do we need Phoenix at all? | No, but we keep it as an option | The agent and the eval work without it. It makes it easier to see why a run failed |
 | On by default? | No, only with `--trace` | Normal runs don't change |
 | Which packages? | `opentelemetry-exporter-otlp-proto-http` and `openinference-instrumentation-anthropic`, as an optional `trace` extra. Not `arize-phoenix-otel`, which Task 5 started with | The normal command keeps only `anthropic` and `pydantic`. `arize-phoenix-otel` only saved some setup, and it takes its address and headers from environment variables. Without it there are 18 added packages, not 22: `pip-audit` found no known vulnerabilities, and none runs code when installed (2026-12-27). Phoenix itself stays in its container |
 | Are we tied to Phoenix? | No. Both packages use OpenTelemetry, the open standard for spans | Another viewer could replace it by changing mostly `tracing.start()`. Replay would be lost |
@@ -156,7 +163,7 @@ Audit the new packages before adding them. Tests catch the spans in memory, usin
 
 Files: a new `tracing.py`, `agent.py`, `__main__.py`, `pyproject.toml`, `.github/workflows/checks.yml`, `tests/test_tracing.py`. Check: `uv run pytest tests/test_tracing.py`
 
-✅ **Task 6: `--trace` never breaks a run or leaves the computer** done in the commit "keep --trace on this computer" (needs 5; small)
+✅ **Task 6: `--trace` never breaks a run or leaves the computer** done in `2d9c318` (needs 5; small)
 
 - [x] With Phoenix off, the run finishes normally, says so once, and ends at most 5 seconds later
 - [x] Without the packages, `--trace` explains how to install them, before Docker starts
@@ -164,10 +171,10 @@ Files: a new `tracing.py`, `agent.py`, `__main__.py`, `pyproject.toml`, `.github
 
 Files: `tracing.py`, `__main__.py`, `tests/test_tracing.py`. Check: `uv run pytest tests/test_tracing.py`
 
-**Task 7: Try it for real** (needs 6; small)
+**Task 7: Try it for real** built; the user's real run is left (needs 6; small)
 
-- [ ] The start command works, only this computer can open the page, and a fake run shows up with the right tree and tokens
-- [ ] The README explains starting Phoenix, `--trace` and what a replay costs
+- [x] The start command works, only this computer can open the page, and a fake run shows up with the right tree and tokens
+- [x] The README explains starting Phoenix, `--trace` and what a replay costs
 - [ ] **(user)** One cheap real run looks right, and one Claude call can be replayed
 
 Files: `README.md`, this note. Check: open `http://localhost:6006`

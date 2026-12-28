@@ -14,7 +14,7 @@ What's done, what's next, and ideas for later. When something is picked up, it g
 
 ## Now
 
-**Observability:** Tasks 1–6 of 7 are done; Task 7 is next. [0009](decisions/0009-observability.md) § Tasks
+**Observability:** all 7 tasks are built. Left: one cheap real run by the user, to check the cost and Phoenix, then the pull request. [0009](decisions/0009-observability.md) § Tasks
 
 ## Next
 
