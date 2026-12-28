@@ -1,6 +1,6 @@
 # 0009: See what each step did and cost
 
-- **Status:** accepted; implemented, except one real run by the user (Review A and Task 7)
+- **Status:** accepted; implemented, except trying Phoenix with a real run and a replay (Task 7), skipped for now
 - **Date:** 2026-12-26; decisions made while building added 2026-12-27 and 2026-12-28
 - **Rules:** [SPEC.md](../SPEC.md) § Output, § Trajectory and § Tracing
 - **Code:** `src/coding_agent/agent.py`, `cost.py`, `tracing.py`, `__main__.py`; prices in `config.py`
@@ -149,7 +149,7 @@ Files: `__main__.py`, `agent.py`, `tests/test_main.py`, `README.md`. Check: `uv 
 **Review A**
 
 - [x] Look at a saved file from a fake run together
-- [ ] **(user)** One cheap real run, to compare its cost with the Claude Console. Needed before the eval, which relies on the cost
+- [x] **(user)** One cheap real run, compared with the Claude Console: the same 7,496 tokens in and 490 out (2026-12-27, Haiku). Our estimate was $0.0007; the dollar amount itself wasn't compared
 
 ### B. Viewing runs in Phoenix
 
@@ -171,7 +171,7 @@ Files: a new `tracing.py`, `agent.py`, `__main__.py`, `pyproject.toml`, `.github
 
 Files: `tracing.py`, `__main__.py`, `tests/test_tracing.py`. Check: `uv run pytest tests/test_tracing.py`
 
-**Task 7: Try it for real** built; the user's real run is left (needs 6; small)
+**Task 7: Try it for real** built; the real run with `--trace` is skipped for now (needs 6; small)
 
 - [x] The start command works, only this computer can open the page, and a fake run shows up with the right tree and tokens
 - [x] The README explains starting Phoenix, `--trace` and what a replay costs

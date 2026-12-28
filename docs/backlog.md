@@ -14,7 +14,7 @@ What's done, what's next, and ideas for later. When something is picked up, it g
 
 ## Now
 
-**Observability:** all 7 tasks are built. Left: one cheap real run by the user, to check the cost and Phoenix, then the pull request. [0009](decisions/0009-observability.md) § Tasks
+**Observability:** all 7 tasks are built. A real run's tokens match the Claude Console. Next is the pull request. Skipped for now: a real run with `--trace`, and a replay. [0009](decisions/0009-observability.md) § Tasks
 
 ## Next
 
