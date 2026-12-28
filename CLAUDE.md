@@ -55,7 +55,7 @@ uv run pyright
 
 ## Documentation
 
-Update docs in the same commit as the behavior they describe. A PR that changes behavior without touching a doc is a review red flag.
+Read `docs/SPEC.md` and `docs/backlog.md` before starting a task. Update docs in the same commit as the behavior they describe. A PR that changes behavior without touching a doc is a review red flag.
 
 - `docs/SPEC.md`: what the agent does: scope, rules, success criteria. Update it before the code when requirements change. Always / ask first / never boundaries live in the `security-and-hardening` skill.
 - `docs/backlog.md`: what is done, in progress, next and later; where a new session picks up. Use it, and a plan section in the feature's note, wherever a skill says `tasks/plan.md` or `tasks/todo.md`.
@@ -63,17 +63,14 @@ Update docs in the same commit as the behavior they describe. A PR that changes 
 
 ## Working style
 
-- Start every task with a short high-level plan and wait for the user's approval. Then break it into phases or modules, with a task list in the feature's note and acceptance criteria for each task.
-- Work in thin slices (one failing test, the minimal fix, a check). Before each slice, briefly say what will change and why, and wait for the user's yes. Don't chain slices.
-- Ask one question or raise one review or design point at a time, and act on the answer before the next. Keep answers short.
-- Once the user decides, update the docs and commit that decision on its own, on a branch (never `main`). Push or open a PR only when asked.
+- Start each task with a short high-level plan. Once approved, break it into phases or modules in the feature's note, with acceptance criteria for each task.
+- Work in thin slices (one failing test, the minimal fix, a check). Say what will change and why, and wait for the user's yes before each one.
+- Raise one question or point at a time. Keep answers short.
 - Make the smallest change that solves the task. Take code out before adding more, and don't refactor or add features nobody asked for.
-- Don't stack patches: when a fix would sit on top of an earlier one, consolidate the two.
-- Keep the structure clear: small modules with one job each, and finished or replaced docs in `docs/archive/`. Update an existing file before creating a new one, and say each thing in one place.
-- Before committing a slice that makes a critical design decision, quiz the user on it (one question, with the reasoning explained if asked), then commit.
-- Check with the user before editing anything in `.claude/` (skills, references, settings) or the agent's memory files in `~/.claude`.
-- A module with real behavior gets a `demo()` behind `uv run python -m coding_agent.<module>` that exercises it by hand, as `sandbox.py` does. A new feature updates its module's demo.
-- Before starting a task, read `docs/SPEC.md` and `docs/backlog.md`. Change the spec before changing a decision recorded in it.
+- Consolidate instead of stacking patches. Update existing files before creating new ones, keep modules small, and move finished docs to `docs/archive/`.
+- Commit each decision on its own with its docs, on a branch (never `main`). If it's a critical design decision, quiz the user on it first (one question). Push or open a PR only when asked.
+- Ask before editing `.claude/` or the agent's memory files in `~/.claude`.
+- A module with real behavior gets a `demo()`, run with `uv run python -m coding_agent.<module>`; keep it up to date.
 
 ## Skills
 
