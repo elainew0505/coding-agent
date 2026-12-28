@@ -49,7 +49,7 @@ uv run pyright
 
 ## Testing
 
-- GitHub runs ruff, pyright and all free tests on every PR (`.github/workflows/checks.yml`).
+- GitHub runs ruff, pyright, all free tests and a secret scan of the whole history on every PR (`.github/workflows/checks.yml`).
 - Tests never hit the network by default: inject a fake model client whose replies are scripted in each test as real `anthropic.types.Message` objects; a few recorded replies in `tests/fixtures/` guard against SDK drift. Levels are in `SPEC.md` § Testing.
 - See `.claude/references/testing-patterns.md` for patterns.
 
