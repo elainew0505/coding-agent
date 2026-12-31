@@ -16,6 +16,7 @@ A coding agent written in Python: a CLI that takes a task, calls Claude through 
 - `anthropic` (official SDK) for all model calls — no raw HTTP, no OpenAI-compatible shims
 - No other runtime dependencies except `pydantic`, for tool-input validation: the CLI is plain `sys.argv`/`input()`/`print()`, config is constants in `config.py`
 - Optional `trace` extra, for `--trace` only: OpenTelemetry packages that send a run to Phoenix (`0009`)
+- Optional `eval` extra, for the eval only: `swebench`, the official grader (`0008`)
 
 ## Commands
 

@@ -16,13 +16,12 @@ What's done, what's next, and ideas for later. When something is picked up, it g
 
 ## Now
 
-Nothing in progress. The eval is next: Task 1 in [0008](decisions/0008-eval.md) § Tasks.
+**The eval:** Task 1 of 12 is done; Task 2, the known-fix check, is next. [0008](decisions/0008-eval.md) § Tasks
 
 ## Next
 
 | Feature | What it is | To decide first |
 |---|---|---|
-| **The eval** (`coding-agent eval`): 50 real GitHub issues from SWE-bench, with pass rate and cost | It shows how good the agent is, and whether later features help. Fully planned: [0008](decisions/0008-eval.md) | Whether to add the `swebench` package, for the eval only |
 | **Skills** | Saved instructions in a `SKILL.md`, run by typing `/name` or picked by Claude. Ported from the CodeCrafters repo | Where they load from. `SPEC.md` says nothing in the target repo may configure the agent; `~/.coding-agent/skills/` would keep that rule |
 | **Subagents** | An `Agent` tool that hands a task to a fresh conversation and gets a report back. Ported from the CodeCrafters repo | How a subagent shares the parent's container, limits and cost |
 | **Research: memory and long-running tasks** | How the agent can keep working past one context window (history summaries), resume a stopped run, go past 50 model calls, and remember useful facts between runs. The result is a decision note, not code. After the eval, which shows how often runs hit these limits | What may be remembered, and where it's stored. Nothing in the target repo may configure the agent, and saved notes could carry injected instructions into later runs |
