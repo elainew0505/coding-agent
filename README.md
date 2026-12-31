@@ -4,7 +4,7 @@
 
 A minimal coding agent, modelled on [mini-swe-agent](https://github.com/SWE-agent/mini-swe-agent). You give it one task. Claude works on a **copy** of your repo inside a locked-down Docker container, using a bash command and three file tools (read, write, edit). When it's done you see the diff, and nothing touches your repo unless you choose to apply it.
 
-How it works in detail, why it's built this way and what comes next are in [docs/](docs/README.md).
+**[How it fits together](docs/README.md)** shows the architecture on one page, with links to the detailed rules, the reasons behind each design choice, and what comes next.
 
 ## Install
 

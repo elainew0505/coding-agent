@@ -60,7 +60,8 @@ Read `docs/SPEC.md` and `docs/backlog.md` before starting a task. Update docs in
 
 - `docs/SPEC.md`: what the agent does: scope, rules, success criteria. Update it before the code when requirements change. Always / ask first / never boundaries live in the `security-and-hardening` skill.
 - `docs/backlog.md`: what is done, in progress, next and later; where a new session picks up. Use it, and a plan section in the feature's note, wherever a skill says `tasks/plan.md` or `tasks/todo.md`.
-- `docs/decisions/NNNN-title.md`: one note per feature or hard-to-reverse choice. Follow `0004-read-file.md`. No separate architecture doc.
+- `docs/decisions/NNNN-title.md`: one note per feature or hard-to-reverse choice. Follow `0004-read-file.md`.
+- `docs/README.md`: the architecture on one page. Update it when a part is added or moves.
 
 ## Working style
 
