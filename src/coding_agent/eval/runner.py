@@ -3,7 +3,7 @@ runner.py - `coding-agent eval`: run the agent on many tasks (docs/decisions/000
 
 Each run has a folder, runs/<run id>/, with its settings, the fixes and a log per task. A
 run that was stopped carries on with `--run-id`, and skips the tasks it already did. It
-calls Claude, so it costs money. Grading and the report come with Task 10.
+calls Claude, so it costs money. A finished run is graded, and report.py adds it up.
 """
 
 import json
@@ -15,7 +15,7 @@ from datetime import datetime
 from importlib.metadata import version
 
 from coding_agent.__main__ import agent_version, summary
-from coding_agent.agent import Run, run_task, write_trajectory
+from coding_agent.agent import Run, run_task, visible, write_trajectory
 from coding_agent.config import EVAL_MAX_COST, MODEL, PRICES, TOOL_SET
 from coding_agent.cost import total_cost
 from coding_agent.eval.dataset import (
@@ -27,15 +27,16 @@ from coding_agent.eval.dataset import (
     pick,
     read_exclusions,
     read_ids,
+    read_lines,
     write_tasks,
 )
 from coding_agent.eval.images import docker_running
 from coding_agent.eval.mode import ImageSetup, RecordPrediction, settings_for
+from coding_agent.eval.report import TRIAL, spent, write_report
 from coding_agent.model import Model
 from coding_agent.sandbox import Sandbox, SandboxError
 
 RUNS = EVALS.parent / "runs"  # git-ignored
-TRIAL = 1  # each task runs once; the file names leave room for more (A6)
 
 USAGE = """usage: coding-agent eval [--model ID] [--bash-only] [--dev]
                          [--limit N | --instances ID,...] [--max-cost DOLLARS] [--run-id ID]
@@ -122,8 +123,7 @@ def resume(folder, options):
         raise ValueError(f"{folder.name} was started with another version of the eval's settings")
     if meta["agent"] != agent_version():
         print("Warning: coding-agent's code has changed since this run was started.")
-    lines = (folder / "tasks.jsonl").read_text("utf-8").splitlines()
-    return meta, [json.loads(line) for line in lines]
+    return meta, read_lines(folder / "tasks.jsonl")
 
 
 def grader_version():
@@ -133,16 +133,7 @@ def grader_version():
 def finished(folder):
     """The tasks that won't run again: recorded, or impossible to set up (R4)."""
     files = [folder / f"predictions-{TRIAL}.jsonl", folder / "errors.jsonl"]
-    lines = [line for f in files if f.exists() for line in f.read_text("utf-8").splitlines()]
-    return {json.loads(line)["instance_id"] for line in lines}
-
-
-def spent(folder):
-    """About how many dollars the run has cost so far, stopped tasks included. None if a
-    model without a known price answered."""
-    path = folder / "costs.jsonl"
-    lines = path.read_text("utf-8").splitlines() if path.exists() else []
-    return total_cost([json.loads(line) for line in lines])
+    return {line["instance_id"] for f in files for line in read_lines(f)}
 
 
 def check_cost(folder, max_cost):
@@ -171,7 +162,7 @@ def run_tasks(tasks, model, folder, max_cost):
         except SandboxError as e:
             if not docker_running():
                 raise RuntimeError("Docker has stopped. Start it, then carry on with the run.")
-            print(f"Skipped: {e}")
+            print(visible(f"Skipped: {e}"))
             with (folder / "errors.jsonl").open("a", encoding="utf-8") as f:
                 f.write(json.dumps({"instance_id": instance_id, "reason": str(e)}) + "\n")
             continue
@@ -247,6 +238,9 @@ def main(args, model=None):
         max_cost = options.get("max_cost", meta["max_cost"])
         print(f"Run {run_id}: {len(tasks)} tasks from the {meta['set']} set, {meta['model']}")
         complete = run_tasks(tasks, model, folder, max_cost)
+        if complete:
+            print("\nGrading the fixes ...", flush=True)
+            print(f"\n{write_report(folder)}")
     except ImportError:
         print(INSTALL_HELP, file=sys.stderr)
         return 1
@@ -259,5 +253,5 @@ def main(args, model=None):
         complete = False
     if (cost := spent(folder)) is not None:
         print(f"\nThe whole run so far: about ${cost:.4f}")
-    print(f"\nSaved in {folder}" if complete else f"\nStopped. {carry_on}")
+    print(f"\nThe report: {folder / 'report.md'}" if complete else f"\nStopped. {carry_on}")
     return 0 if complete else 1

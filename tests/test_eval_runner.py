@@ -20,7 +20,8 @@ import httpx2
 import pytest
 
 from coding_agent import __main__
-from coding_agent.eval import dataset, runner
+from coding_agent.eval import dataset, report, runner
+from coding_agent.eval.grade import Result
 from coding_agent.sandbox import SandboxError
 
 from fakes import EvalSandbox, FakeModel, reply
@@ -37,6 +38,10 @@ def runs(tmp_path, monkeypatch):
     def load_tasks(ids):
         return [{"instance_id": i, "image": f"img/{i}", "problem_statement": "bug"} for i in ids]
 
+    def grade(tasks, *_):
+        return {t["instance_id"]: Result("resolved") for t in tasks}
+
+    monkeypatch.setattr(report, "grade", grade)
     monkeypatch.setattr(runner, "RUNS", tmp_path)
     monkeypatch.setattr(runner, "Sandbox", EvalSandbox)
     monkeypatch.setattr(runner, "load_tasks", load_tasks)
@@ -62,6 +67,15 @@ def test_a_run_saves_its_settings_fixes_and_logs(runs):
     saved = json.loads((runs / "r" / "trajectories" / "1" / f"{IDS[0]}.json").read_text())
     assert (saved["outcome"], saved["stop_reason"]) == ("recorded", "done")
     assert saved["tools"][0]["input_schema"]["properties"]["timeout"]["default"] == 120
+
+
+def test_a_finished_run_is_graded_and_a_stopped_one_is_not(runs, capsys):
+    first = FakeModel(DONE, KeyboardInterrupt())
+    assert runner.main(["--limit", "2", "--run-id", "r"], first) == 1
+    assert not (runs / "r" / "report.md").exists()
+    assert runner.main(["--run-id", "r"], FakeModel(DONE)) == 0
+    assert "2 of 2 resolved (100%)" in capsys.readouterr().out
+    assert (runs / "r" / "report.md").exists()
 
 
 def test_dev_runs_the_development_set(runs):

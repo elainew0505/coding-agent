@@ -16,7 +16,7 @@ What's done, what's next, and ideas for later. When something is picked up, it g
 
 ## Now
 
-**The eval:** Tasks 1 to 9 of 12 are done: the grader works on the Mac, and the 50 tasks are split into 12 to improve the agent on and 38 to measure it, 4 of them excluded because their tests need the internet. The other 46 known fixes pass. The sandbox and model take their settings from the caller. A run is split into Setup and Finish (`modes.py`). The eval's own Setup opens a task's image in our sandbox and removes any later git history. The eval has its own first message. The grader's containers are locked down too. `coding-agent eval` runs many tasks and can carry on after a stop, with a spending limit. The real Haiku has solved one development task (`django-12262`, about $0.003). Task 10, grading and the report, is next. [0008](decisions/0008-eval.md) § Tasks
+**The eval:** Tasks 1 to 10 of 12 are done: the grader works on the Mac, and the 50 tasks are split into 12 to improve the agent on and 38 to measure it, 4 of them excluded because their tests need the internet. The other 46 known fixes pass. The sandbox and model take their settings from the caller. A run is split into Setup and Finish (`modes.py`). The eval's own Setup opens a task's image in our sandbox and removes any later git history. The eval has its own first message. The grader's containers are locked down too. `coding-agent eval` runs many tasks and can carry on after a stop, with a spending limit. The real Haiku has solved one development task (`django-12262`, about $0.003). A finished run is graded and gets a report. Task 11, fake runs over every task, is next. [0008](decisions/0008-eval.md) § Tasks
 
 ## Next
 

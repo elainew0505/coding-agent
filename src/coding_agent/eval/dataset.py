@@ -65,6 +65,12 @@ def load_tasks(ids, rows=None):
     return [by_id[i] for i in ids]
 
 
+def read_lines(path):
+    """The JSON objects in `path`, one per line. None yet if there's no such file."""
+    lines = path.read_text("utf-8").splitlines() if path.exists() else []
+    return [json.loads(line) for line in lines]
+
+
 def write_tasks(path, tasks):
     """One JSON object per line. Everything but ASCII is escaped (json's default), because the
     grader splits lines on characters like U+2028, which issue texts can contain."""
