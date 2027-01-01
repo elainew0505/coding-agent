@@ -11,6 +11,7 @@ Or by hand:
   uv run python tests/test_agent.py --list      # list the test names
 """
 
+import json
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -20,8 +21,8 @@ import httpx2
 import pytest
 from anthropic.types.beta import BetaMessage
 
-from coding_agent.agent import Run, run_task
-from coding_agent.config import CONTEXT_THRESHOLD, MAX_CALLS
+from coding_agent.agent import Run, run_task, write_trajectory
+from coding_agent.config import CONTEXT_THRESHOLD, MAX_CALLS, Settings
 from coding_agent.model import FALLBACK_BETA, FALLBACK_MODELS, Model
 from coding_agent.prompts import SYSTEM_PROMPTS
 from coding_agent.sandbox import CommandResult
@@ -103,6 +104,15 @@ def test_context_backstop_stops_after_running_that_replys_tools():
     assert run.stop_reason == "context_full"
     assert sandbox.commands == [("ls", 60)]  # L5: that reply's tool calls still ran
     assert run.messages[-1]["role"] == "user"
+
+
+def test_the_settings_give_the_loop_its_limits():
+    model = FakeModel(reply("ls", input_tokens=901), reply(text="never"))
+    sandbox = FakeSandbox()
+    settings = Settings(timeout=120, context_limit=900)
+    run = run_task(Run.for_task("t"), model, sandbox, out=quiet, settings=settings)
+    assert run.stop_reason == "context_full"
+    assert sandbox.commands == [("ls", 120)]
 
 
 def test_api_error_ends_the_task():
@@ -326,6 +336,15 @@ def test_the_model_sends_the_tools_of_its_set():
     bash, everything = client.requests
     assert bash["tools"] == definitions("bash") == [TOOL_BASH_ONLY]
     assert everything["tools"] == definitions("all")  # the default
+
+
+def test_the_model_and_the_trajectory_say_the_default_timeout_of_the_settings(tmp_path):
+    settings = Settings(timeout=120)
+    client = FakeClient(reply("ls"))
+    Model(client=client, settings=settings).query([{"role": "user", "content": "a"}])
+    path = write_trajectory(tmp_path, "t", None, "no changes", settings=settings)
+    expected = definitions("all", timeout=120)
+    assert client.requests[0]["tools"] == json.loads(path.read_text())["tools"] == expected
 
 
 def test_the_model_sends_the_system_prompt_of_its_set():

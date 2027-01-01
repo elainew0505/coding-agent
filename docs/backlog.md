@@ -16,7 +16,7 @@ What's done, what's next, and ideas for later. When something is picked up, it g
 
 ## Now
 
-**The eval:** Tasks 1, 2 and 2b are done, of 12: the grader works on the Mac, all 50 known fixes pass, and the 50 are split into 12 to improve the agent on and 38 to measure it. Task 3, settings for the sandbox and model, is next. [0008](decisions/0008-eval.md) § Tasks
+**The eval:** Tasks 1, 2, 2b and 3 are done, of 12: the grader works on the Mac, all 50 known fixes pass, and the 50 are split into 12 to improve the agent on and 38 to measure it. The sandbox and model take their settings from the caller. Task 4, splitting a run into Setup and Finish, is next. [0008](decisions/0008-eval.md) § Tasks
 
 ## Next
 

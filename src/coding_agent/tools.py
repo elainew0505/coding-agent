@@ -10,6 +10,7 @@ Try the tools by hand, with no model and a real container (needs Docker):
 (the image defaults to config.IMAGE, coding-agent:toy)
 """
 
+import copy
 import json
 import sys
 
@@ -126,23 +127,38 @@ TOOL_SETS = {
 }
 
 
-def definitions(tool_set):
-    """What the API is told about a set's tools."""
-    return [definition for definition, _ in TOOL_SETS[tool_set].values()]
+def definitions(tool_set, timeout=DEFAULT_TIMEOUT):
+    """What the API is told about a set's tools, with the run's default timeout."""
+    found = [definition for definition, _ in TOOL_SETS[tool_set].values()]
+    if timeout == DEFAULT_TIMEOUT:
+        return found
+    return [_with_timeout(d, timeout) if d["name"] == "run_command" else d for d in found]
+
+
+def _with_timeout(tool, timeout):
+    """A copy of run_command's definition that gives another default timeout."""
+    tool = copy.deepcopy(tool)
+    field = tool["input_schema"]["properties"]["timeout"]
+    field["default"] = timeout
+    field["description"] = field["description"].replace(str(DEFAULT_TIMEOUT), str(timeout))
+    return tool
 
 
 class Tools:
     """The tools of one set, bound to a run's sandbox: the loop calls `call(name, input)`
     and needs to know neither the handlers nor the sandbox."""
 
-    def __init__(self, sandbox, tool_set):
+    def __init__(self, sandbox, tool_set, timeout=DEFAULT_TIMEOUT):
         self.sandbox = sandbox
+        self.timeout = timeout  # for a run_command call that gives none
         self.handlers = {name: handler for name, (_, handler) in TOOL_SETS[tool_set].items()}
 
     def call(self, name, tool_input):
         handler = self.handlers.get(name)
         if handler is None:  # a name the model made up, or a tool outside this run's set
             return ToolResult(f"Unknown tool: {name}", is_error=True)
+        if name == "run_command" and isinstance(tool_input, dict):
+            tool_input = {"timeout": self.timeout, **tool_input}
         return handler(tool_input, self.sandbox)
 
 

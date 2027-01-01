@@ -15,7 +15,7 @@ from datetime import datetime
 
 import anthropic
 
-from coding_agent.config import CONTEXT_THRESHOLD, MAX_CALLS, MODEL, TOOL_SET
+from coding_agent.config import MAX_CALLS, MODEL, NORMAL, TOOL_SET
 from coding_agent.cost import call_cost, total_cost
 from coding_agent.prompts import SYSTEM_PROMPTS, first_message
 from coding_agent.sandbox import apply_patch
@@ -81,7 +81,7 @@ def _step(reply, seconds):
     }
 
 
-def run_task(run, model, sandbox, out=print, tracing=OFF):
+def run_task(run, model, sandbox, out=print, tracing=OFF, settings=NORMAL):
     """Work on the task in `run` (from Run.for_task) until the model stops or
     a limit is hit. Returns the same Run, which is updated as it goes, so the
     caller still has the history if something unexpected crashes.
@@ -91,13 +91,13 @@ def run_task(run, model, sandbox, out=print, tracing=OFF):
     """
     started = time.monotonic()
     try:
-        return _loop(run, model, sandbox, out, tracing)
+        return _loop(run, model, sandbox, out, tracing, settings)
     finally:
         run.seconds = round(time.monotonic() - started, 3)
 
 
-def _loop(run, model, sandbox, out, tracing):
-    tools = Tools(sandbox, model.tool_set)  # bound to the sandbox once
+def _loop(run, model, sandbox, out, tracing, settings):
+    tools = Tools(sandbox, model.tool_set, settings.timeout)  # bound to the sandbox once
     while run.calls < MAX_CALLS:  # L4
         started = time.monotonic()
         try:
@@ -132,7 +132,7 @@ def _loop(run, model, sandbox, out, tracing):
             return _stop(run, "interrupted", "Stopped by Ctrl+C.")
         run.messages.append({"role": "user", "content": results})  # L2: one message
 
-        if input_tokens(reply.usage) > CONTEXT_THRESHOLD:  # L5
+        if input_tokens(reply.usage) > settings.context_limit:  # L5
             return _stop(run, "context_full", "Context is full.")
 
     return _stop(run, "call_cap", f"Hit the cap of {MAX_CALLS} model calls.")
@@ -237,7 +237,9 @@ def review(diff, root, ask=None, out=print):
 # --- trajectory (§ Trajectory) -----------------------------------------------
 
 
-def write_trajectory(root, task, run, outcome, model=MODEL, tool_set=TOOL_SET, version=None):
+def write_trajectory(
+    root, task, run, outcome, model=MODEL, tool_set=TOOL_SET, version=None, settings=NORMAL
+):
     """Save the run to .agent/trajectories/<timestamp>.json and return the path.
 
     Holds the request settings, every message and the result. Never the API
@@ -251,7 +253,7 @@ def write_trajectory(root, task, run, outcome, model=MODEL, tool_set=TOOL_SET, v
         "model": model,
         "system": SYSTEM_PROMPTS[tool_set],
         "tool_set": tool_set,
-        "tools": definitions(tool_set),
+        "tools": definitions(tool_set, settings.timeout),
         "messages": run.messages,
         "stop_reason": run.stop_reason or "crashed",  # run_task always sets one when it returns
         "detail": run.detail,

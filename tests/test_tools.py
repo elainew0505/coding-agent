@@ -12,6 +12,7 @@ Or by hand:
 """
 
 import sys
+from typing import cast
 
 import pytest
 
@@ -157,6 +158,21 @@ def test_a_file_tool_runs_in_the_all_set():
     sb = FakeSandbox(files={"a": b"x\n"})
     out = Tools(sb, "all").call("read_file", {"path": "a"})
     assert not out.is_error and "x" in out.content
+
+
+def test_another_default_timeout_is_used_and_is_what_the_model_is_told():
+    sb = FakeSandbox()
+    tools = Tools(sb, "all", timeout=120)
+    tools.call("run_command", {"command": "ls"})
+    tools.call("run_command", {"command": "ls", "timeout": 5})  # the model's own choice wins
+    assert sb.commands == [("ls", 120), ("ls", 5)]
+    assert tools.call("run_command", "not an object").is_error
+
+    told, *others = definitions("all", timeout=120)
+    schema = cast(dict, told["input_schema"])["properties"]["timeout"]
+    assert schema["default"] == 120 and "default 120" in schema["description"]
+    assert others == definitions("all")[1:]
+    assert definitions("all")[0] is TOOL  # the normal definition is untouched
 
 
 def test_an_unknown_tool_is_an_error_result_not_a_crash():

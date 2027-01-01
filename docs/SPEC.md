@@ -49,6 +49,8 @@ The container is the safety boundary: nothing inside it can reach your files, yo
 | S8 | Fail fast with a clear message, before starting a container, if Docker isn't running, the image is missing, the current folder isn't a git repo, or neither `ANTHROPIC_API_KEY` nor `ANTHROPIC_AUTH_TOKEN` is set |
 | S9 | Never copy: anything under `.agent/`, or a file whose name matches `.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa*`, `id_ecdsa*` or `id_ed25519*` (case-insensitive: macOS treats `Server.PEM` and `server.pem` as the same file), even if git tracks it. The list lives in `config.py`. Anything copied in can be read by the model and so sent to the API and written to the trajectory |
 
+The working folder, memory limit, default timeout and context limit are `config.Settings`; the values in this document are its defaults, which every normal run uses. The rest of the lockdown can't be changed.
+
 **S1, the image:**
 
 - `python:3.12-slim`, pinned by digest (`FROM python:3.12-slim@sha256:<digest>`) so the base can't change under you
