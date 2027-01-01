@@ -82,3 +82,8 @@ class Settings:
 
 
 NORMAL = Settings()
+
+# --- the eval's cost (docs/decisions/0008-eval.md, R2, R3) -------------------
+# Haiku costs five times more above 100,000 input tokens, so its tasks stop before that.
+EVAL_CONTEXT_LIMITS = {"claude-haiku-5-5": 90_000}  # other models: CONTEXT_THRESHOLD
+EVAL_MAX_COST = 5.0  # dollars for a whole run; --max-cost changes it

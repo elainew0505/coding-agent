@@ -16,7 +16,8 @@ from importlib.metadata import version
 
 from coding_agent.__main__ import agent_version, summary
 from coding_agent.agent import Run, run_task, write_trajectory
-from coding_agent.config import MODEL, TOOL_SET
+from coding_agent.config import EVAL_MAX_COST, MODEL, PRICES, TOOL_SET
+from coding_agent.cost import total_cost
 from coding_agent.eval.dataset import (
     DATASET,
     DEV_TASKS,
@@ -29,7 +30,7 @@ from coding_agent.eval.dataset import (
     write_tasks,
 )
 from coding_agent.eval.images import docker_running
-from coding_agent.eval.mode import ImageSetup, RecordPrediction
+from coding_agent.eval.mode import ImageSetup, RecordPrediction, settings_for
 from coding_agent.model import Model
 from coding_agent.sandbox import Sandbox, SandboxError
 
@@ -37,8 +38,9 @@ RUNS = EVALS.parent / "runs"  # git-ignored
 TRIAL = 1  # each task runs once; the file names leave room for more (A6)
 
 USAGE = """usage: coding-agent eval [--model ID] [--bash-only] [--dev]
-                         [--limit N | --instances ID,...] [--run-id ID]
+                         [--limit N | --instances ID,...] [--max-cost DOLLARS] [--run-id ID]
   --dev         the development set, instead of the test set
+  --max-cost N  start no new task once the run has cost about this much (default: 5)
   --run-id ID   the run's name; with the name of a stopped run, carry on with it"""
 
 INSTALL_HELP = """Error: the eval needs extra packages. In the coding-agent folder, run:
@@ -50,7 +52,7 @@ def parse_args(args):
     """The options that were given, by name, or None if the command line is wrong."""
     flags = {"--bash-only": ("tool_set", "bash"), "--dev": ("set", "dev")}
     values = {"--model": "model", "--limit": "limit", "--instances": "instances"}
-    values["--run-id"] = "run_id"
+    values |= {"--max-cost": "max_cost", "--run-id": "run_id"}
     options, args = {}, list(args)
     while args:
         option = args.pop(0)
@@ -65,6 +67,10 @@ def parse_args(args):
         if not options["limit"].isdecimal() or "instances" in options:
             return None
         options["limit"] = int(options["limit"])
+    if "max_cost" in options:
+        if not re.fullmatch(r"\d+(\.\d+)?", options["max_cost"], re.ASCII):
+            return None
+        options["max_cost"] = float(options["max_cost"])
     if "instances" in options:
         options["instances"] = options["instances"].split(",")
     run_id = options.get("run_id", "new")
@@ -81,12 +87,15 @@ def chosen_ids(options):
 
 def start(folder, options):
     """Save what a new run is made of. Returns (meta, tasks)."""
-    ids = chosen_ids(options)
+    ids, model_name = chosen_ids(options), options.get("model", MODEL)
+    if model_name not in PRICES:
+        raise ValueError(f"no price for {model_name} in config.py, so --max-cost can't work")
     meta = {
         "set": options.get("set", "test"),
-        "model": options.get("model", MODEL),
+        "model": model_name,
         "tool_set": options.get("tool_set", TOOL_SET),
-        "settings": asdict(ImageSetup.settings),
+        "settings": asdict(settings_for(model_name)),
+        "max_cost": options.get("max_cost", EVAL_MAX_COST),
         "agent": agent_version(),
         "dataset": {"name": DATASET, "revision": REVISION},
         "grader": grader_version(),
@@ -109,7 +118,7 @@ def resume(folder, options):
     asked = {"limit", "instances"} & options.keys()
     if asked and chosen_ids({"set": meta["set"], **options}) != meta["tasks"]:
         raise ValueError(f"{folder.name} was started with another list of tasks")
-    if meta["settings"] != asdict(ImageSetup.settings):
+    if meta["settings"] != asdict(settings_for(meta["model"])):
         raise ValueError(f"{folder.name} was started with another version of the eval's settings")
     if meta["agent"] != agent_version():
         print("Warning: coding-agent's code has changed since this run was started.")
@@ -128,13 +137,34 @@ def finished(folder):
     return {json.loads(line)["instance_id"] for line in lines}
 
 
-def run_tasks(tasks, model, folder):
+def spent(folder):
+    """About how many dollars the run has cost so far, stopped tasks included. None if a
+    model without a known price answered."""
+    path = folder / "costs.jsonl"
+    lines = path.read_text("utf-8").splitlines() if path.exists() else []
+    return total_cost([json.loads(line) for line in lines])
+
+
+def check_cost(folder, max_cost):
+    """Raises RuntimeError if no new task may start (R3)."""
+    cost = spent(folder)
+    if cost is None:
+        raise RuntimeError("a model without a price in config.py answered, so the cost is unknown")
+    if cost >= max_cost:
+        raise RuntimeError(
+            f"the spending limit is reached: about ${cost:.4f} of ${max_cost:g}. "
+            "To carry on, add a higher --max-cost."
+        )
+
+
+def run_tasks(tasks, model, folder, max_cost):
     """Run the tasks that are left. Returns False if Ctrl+C stopped it (R5)."""
     done, agent = finished(folder), agent_version()
     for number, task in enumerate(tasks, start=1):
         instance_id = task["instance_id"]
         if instance_id in done:
             continue
+        check_cost(folder, max_cost)
         print(f"\n=== {instance_id} ({number} of {len(tasks)}) ===")
         try:
             run = run_one(task, model, folder, agent=agent)
@@ -159,15 +189,19 @@ def run_one(task, model, folder, out=print, agent=None):
     """Let the agent work on one task and record its changes, whatever made it stop (A5),
     except Ctrl+C (R5) or never reaching Claude. Its log is always saved. Returns the Run."""
     instance_id, setup = task["instance_id"], ImageSetup(task["image"])
+    settings = settings_for(model.name)
     finish = RecordPrediction(folder / f"predictions-{TRIAL}.jsonl", instance_id, model.name)
     run, outcome = Run.for_task(task["problem_statement"], setup.first_message), "not recorded"
     try:
-        with Sandbox(setup.image, setup.settings) as sandbox:
+        with Sandbox(setup.image, settings) as sandbox:
             setup.prepare(sandbox)
-            run_task(run, model, sandbox, out=out, settings=setup.settings)
+            run_task(run, model, sandbox, out=out, settings=settings)
             if run.stop_reason != "interrupted" and not _never_reached_claude(run):
                 outcome = finish.finish(sandbox.diff())
     finally:
+        with (folder / "costs.jsonl").open("a", encoding="utf-8") as f:
+            cost = {"instance_id": instance_id, "cost_usd": total_cost(run.steps)}
+            f.write(json.dumps(cost) + "\n")
         write_trajectory(
             folder,
             instance_id,
@@ -176,7 +210,7 @@ def run_one(task, model, folder, out=print, agent=None):
             model.name,
             model.tool_set,
             agent,
-            setup.settings,
+            settings,
             path=folder / "trajectories" / str(TRIAL) / f"{instance_id}.json",
         )
     return run
@@ -208,10 +242,11 @@ def main(args, model=None):
         begin = resume if (folder / "meta.json").exists() else start
         meta, tasks = begin(folder, options)
         model = model or Model(
-            meta["model"], tool_set=meta["tool_set"], settings=ImageSetup.settings
+            meta["model"], tool_set=meta["tool_set"], settings=settings_for(meta["model"])
         )
+        max_cost = options.get("max_cost", meta["max_cost"])
         print(f"Run {run_id}: {len(tasks)} tasks from the {meta['set']} set, {meta['model']}")
-        complete = run_tasks(tasks, model, folder)
+        complete = run_tasks(tasks, model, folder, max_cost)
     except ImportError:
         print(INSTALL_HELP, file=sys.stderr)
         return 1
@@ -222,5 +257,7 @@ def main(args, model=None):
         return 1
     except KeyboardInterrupt:  # outside the agent's own work, such as opening an image
         complete = False
+    if (cost := spent(folder)) is not None:
+        print(f"\nThe whole run so far: about ${cost:.4f}")
     print(f"\nSaved in {folder}" if complete else f"\nStopped. {carry_on}")
     return 0 if complete else 1

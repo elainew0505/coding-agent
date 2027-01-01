@@ -1,6 +1,6 @@
 """
 test_eval_runner.py - `coding-agent eval`: a whole run, and carrying on with a stopped one
-(docs/decisions/0008-eval.md, R4, R5, A1, A5). Unit tests only: the sandbox, the model and
+(docs/decisions/0008-eval.md, R2-R5, A1, A5). Unit tests only: the sandbox, the model and
 the dataset are stand-ins.
 
 Run them like any test:
@@ -50,10 +50,10 @@ def ids_in(path):
 
 
 def test_a_run_saves_its_settings_fixes_and_logs(runs):
-    args = ["--model", "m", "--bash-only", "--limit", "2", "--run-id", "r"]
+    args = ["--model", "claude-opus-5-6", "--bash-only", "--limit", "2", "--run-id", "r"]
     assert runner.main(args, FakeModel(DONE, DONE)) == 0
     meta = json.loads((runs / "r" / "meta.json").read_text())
-    assert (meta["model"], meta["tool_set"], meta["set"]) == ("m", "bash", "test")
+    assert (meta["model"], meta["tool_set"], meta["set"]) == ("claude-opus-5-6", "bash", "test")
     assert meta["tasks"] == IDS[:2]
     assert meta["settings"]["workdir"] == "/testbed"
     assert meta["dataset"] == {"name": dataset.DATASET, "revision": dataset.REVISION}
@@ -82,7 +82,7 @@ def test_a_stopped_run_resumes_with_only_the_other_tasks(runs, capsys):
 
 
 @pytest.mark.parametrize(
-    "different", [["--model", "other"], ["--bash-only"], ["--dev"], ["--limit", "3"]]
+    "different", [["--model", "claude-opus-5-6"], ["--bash-only"], ["--dev"], ["--limit", "3"]]
 )
 def test_a_run_cant_be_resumed_with_other_options(runs, capsys, different):
     runner.main(["--limit", "2", "--run-id", "r"], FakeModel(DONE, DONE))
@@ -131,6 +131,8 @@ def test_when_claude_cant_be_reached_the_run_stops_and_records_nothing(runs, cap
         ["--model"],
         ["--limit", "many"],
         ["--limit", "1", "--instances", "a"],
+        ["--max-cost", "lots"],
+        ["--max-cost", "nan"],
         ["--run-id", "../elsewhere"],
         ["--run-id", "known-fixes"],  # the known-fix check's folder
     ],
@@ -139,6 +141,66 @@ def test_a_bad_command_line_shows_the_usage(runs, capsys, args):
     assert runner.main(args, FakeModel()) == 2
     assert "usage" in capsys.readouterr().err
     assert list(runs.iterdir()) == []
+
+
+# --- cost (R2, R3): each DONE costs $0.0006 -----------------------------------
+
+
+@pytest.mark.parametrize(
+    ("name", "tokens", "stop_reason"),
+    [
+        ("claude-haiku-5-5", 90_000, "done"),
+        ("claude-haiku-5-5", 90_001, "context_full"),  # five times the price above 100,000
+        ("claude-opus-5-6", 90_001, "done"),
+    ],
+)
+def test_haiku_stops_before_its_expensive_range(runs, name, tokens, stop_reason):
+    model = FakeModel(reply("ls", input_tokens=tokens), DONE)
+    model.name = name
+    args = ["--model", name, "--limit", "1", "--run-id", "r"]
+    assert runner.main(args, model) == 0
+    log = json.loads((runs / "r" / "trajectories" / "1" / f"{IDS[0]}.json").read_text())
+    assert log["stop_reason"] == stop_reason
+    meta = json.loads((runs / "r" / "meta.json").read_text())
+    assert meta["settings"]["context_limit"] == (90_000 if "haiku" in name else 150_000)
+    [line] = (runs / "r" / "predictions-1.jsonl").read_text().splitlines()
+    assert json.loads(line)["model_patch"] == "+fixed\n"
+
+
+def test_no_new_task_starts_once_the_limit_is_reached(runs, capsys):
+    args = ["--limit", "3", "--run-id", "r", "--max-cost", "0.0001"]
+    assert runner.main(args, FakeModel(DONE)) == 1  # a second call would fail: no replies left
+    assert "--max-cost" in capsys.readouterr().err  # says how to carry on
+    assert ids_in(runs / "r" / "predictions-1.jsonl") == IDS[:1]
+
+    assert runner.main(["--run-id", "r"], FakeModel()) == 1  # the run keeps its limit
+    assert runner.main(["--run-id", "r", "--max-cost", "1"], FakeModel(DONE, DONE)) == 0
+    assert ids_in(runs / "r" / "predictions-1.jsonl") == IDS[:3]
+
+
+def test_a_task_stopped_by_ctrl_c_still_counts_as_spent(runs):
+    args = ["--limit", "1", "--run-id", "r", "--max-cost", "0.001"]
+    assert runner.main(args, FakeModel(reply("ls"), KeyboardInterrupt())) == 1
+    assert runner.main(["--run-id", "r"], FakeModel(reply("ls"), KeyboardInterrupt())) == 1
+    assert runner.main(["--run-id", "r"], FakeModel()) == 1  # $0.0012 by now
+    assert not (runs / "r" / "predictions-1.jsonl").exists()
+
+
+def test_a_model_without_a_known_price_is_refused(runs, capsys):
+    assert runner.main(["--model", "mystery", "--limit", "1"], FakeModel()) == 1
+    assert "price" in capsys.readouterr().err
+    assert list(runs.iterdir()) == []
+
+
+def test_an_unknown_cost_stops_the_run(runs, capsys):
+    """Another model can answer than the one asked (a fallback)."""
+    unpriced = DONE.model_copy(update={"model": "mystery"})
+    assert runner.main(["--limit", "2", "--run-id", "r"], FakeModel(unpriced)) == 1
+    assert "price" in capsys.readouterr().err
+    assert ids_in(runs / "r" / "predictions-1.jsonl") == IDS[:1]
+
+
+# --- starting -----------------------------------------------------------------
 
 
 def test_an_unknown_task_is_an_error_and_starts_nothing(runs, capsys):

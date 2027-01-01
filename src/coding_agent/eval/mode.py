@@ -9,8 +9,9 @@ Try it on one development task (free; needs Docker and that task's image):
 """
 
 import json
+from dataclasses import replace
 
-from coding_agent.config import Settings
+from coding_agent.config import EVAL_CONTEXT_LIMITS, Settings
 from coding_agent.prompts import eval_first_message
 from coding_agent.sandbox import Sandbox
 
@@ -50,6 +51,13 @@ class ImageSetup:
     def prepare(self, sandbox):
         sandbox.exec("bash", "-c", CLEAN_HISTORY, "bash", self.settings.workdir)
         sandbox.baseline(tracked_only=True)
+
+
+def settings_for(model_name):
+    """The eval's settings, with the model's own context limit (R2)."""
+    settings = ImageSetup.settings
+    limit = EVAL_CONTEXT_LIMITS.get(model_name, settings.context_limit)
+    return replace(settings, context_limit=limit)
 
 
 class RecordPrediction:
