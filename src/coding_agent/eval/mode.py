@@ -1,12 +1,14 @@
 """
-mode.py - the eval's own start of a run (docs/decisions/0008-eval.md, M1-M7, A4, E5).
+mode.py - the eval's own start and end of a run (docs/decisions/0008-eval.md, M1-M7, A4, E5, F1).
 
-The project is already in the task's image, so nothing is copied in from your computer. The
-end of a run, which records the changes for the grader, comes with Task 7.
+The project is already in the task's image, so nothing is copied in from your computer. At
+the end nobody is asked: the changes are recorded for the grader.
 
 Try it on one development task (free; needs Docker and that task's image):
   uv run python -m coding_agent.eval.mode
 """
+
+import json
 
 from coding_agent.config import Settings
 from coding_agent.prompts import eval_first_message
@@ -48,6 +50,28 @@ class ImageSetup:
     def prepare(self, sandbox):
         sandbox.exec("bash", "-c", CLEAN_HISTORY, "bash", self.settings.workdir)
         sandbox.baseline(tracked_only=True)
+
+
+class RecordPrediction:
+    """Add the agent's changes to the file the grader reads, one line per task."""
+
+    def __init__(self, path, instance_id, model_name):
+        self.path = path
+        self.instance_id = instance_id
+        self.model_name = model_name
+
+    def finish(self, diff):
+        """Returns the outcome, for the trajectory. No change is recorded as an empty patch."""
+        line = json.dumps(
+            {
+                "instance_id": self.instance_id,
+                "model_name_or_path": self.model_name,
+                "model_patch": diff.patch.decode("utf-8", errors="replace"),
+            }
+        )
+        with self.path.open("a", encoding="utf-8") as f:
+            f.write(line + "\n")
+        return "recorded"
 
 
 def demo():

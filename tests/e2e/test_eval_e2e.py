@@ -1,5 +1,5 @@
 """
-test_eval_e2e.py - the eval's start of a run in a real container (docs/decisions/0008-eval.md,
+test_eval_e2e.py - the eval's start and end of a run in a real container (docs/decisions/0008-eval.md,
 M1-M4, M6, M7, E5). Some tests use a small made-up project in coding-agent:toy; the others
 use two development tasks' images, and are skipped where those aren't downloaded.
 
@@ -12,14 +12,20 @@ Or by hand:
   uv run python tests/e2e/test_eval_e2e.py --list      # list the test names
 """
 
+import json
 import subprocess
 import sys
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
-from coding_agent.eval.mode import ImageSetup
+from coding_agent.eval.grade import Result, grade
+from coding_agent.eval.mode import ImageSetup, RecordPrediction
+from coding_agent.eval.runner import run_one
 from coding_agent.sandbox import Sandbox, SandboxError
+
+from fakes import FakeModel, reply
 
 # A project whose git still knows the future: the fix is on a branch, in a tag, in a stash,
 # on a remote, and in a commit only the reflog remembers.
@@ -46,6 +52,14 @@ SPHINX = (
     "import sphinx",
     "python -m pytest -q tests/test_domain_cpp.py",
 )
+
+
+TASK_FILE = Path(__file__).parents[1] / "fixtures" / "task_django-11790.json"  # from the dataset
+
+
+def downloaded(task_image):
+    args = ["docker", "image", "inspect", task_image]
+    return subprocess.run(args, capture_output=True, check=False).returncode == 0
 
 
 @pytest.fixture
@@ -88,10 +102,7 @@ def test_an_image_with_leftover_files_is_refused(image, project):
 
 @pytest.mark.parametrize(("task_image", "imports", "tests"), [DJANGO, SPHINX])
 def test_a_real_task_runs_its_tests_and_leaves_an_empty_diff(image, task_image, imports, tests):
-    found = subprocess.run(
-        ["docker", "image", "inspect", task_image], capture_output=True, check=False
-    )
-    if found.returncode:
+    if not downloaded(task_image):
         pytest.skip(f"{task_image} isn't downloaded")
     setup = ImageSetup(task_image)
     with Sandbox(setup.image, setup.settings) as sandbox:
@@ -102,6 +113,29 @@ def test_a_real_task_runs_its_tests_and_leaves_an_empty_diff(image, task_image, 
         ran = sandbox.run(tests)
         assert ran.exit_code == 0, ran.output
         assert sandbox.diff().empty
+
+
+def test_one_task_from_start_to_finish_and_graded(image, tmp_path):
+    """A scripted model writes the known fix as Claude would, with run_command. The real
+    grader must resolve what we recorded, which proves our own diff is right."""
+    pytest.importorskip("swebench")  # the eval extra
+    task = json.loads(TASK_FILE.read_text("utf-8"))
+    if not downloaded(task["image"]):
+        pytest.skip(f"{task['image']} isn't downloaded")
+    write_fix = f"cat > /tmp/fix.diff <<'END'\n{task['patch']}\nEND\npatch -p1 < /tmp/fix.diff"
+    model = FakeModel(reply(write_fix), reply(text="Fixed."))
+    path = tmp_path / "predictions-1.jsonl"
+    run = run_one(task, model, RecordPrediction(path, task["instance_id"], "fake"))
+    assert run.stop_reason == "done"
+    results = grade([task], tmp_path / "harness", path, "fake", "e2e")
+    assert results == {task["instance_id"]: Result("resolved")}
+
+
+def test_a_model_that_does_nothing_gives_an_empty_patch(image, project, tmp_path):
+    ImageSetup(image).prepare(project)
+    path = tmp_path / "predictions-1.jsonl"
+    RecordPrediction(path, "a-1", "fake").finish(project.diff())
+    assert json.loads(path.read_text())["model_patch"] == ""
 
 
 def test_a_container_the_grader_starts_has_no_network_and_no_permissions(image):

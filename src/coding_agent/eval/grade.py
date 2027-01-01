@@ -66,16 +66,25 @@ def _result(report, instance_id):
 
 
 def grade_known_fixes(tasks, folder):
-    """Grade each task's own fix. The grader's logs stay in `folder`, and it skips tasks
-    that already have a result there, so a stopped check can carry on."""
+    """Grade each task's own fix instead of an agent's."""
+    return grade(tasks, folder, "gold", "gold", "known-fixes")
+
+
+def grade(tasks, folder, predictions, model_name, run_id):
+    """Grade the fixes in the `predictions` file ("gold": the known ones); {id: Result}.
+
+    The grader's logs stay in `folder`, and it skips tasks that already have a result
+    there, so a stopped check can carry on."""
     folder.mkdir(parents=True, exist_ok=True)
     write_tasks(folder / "tasks.jsonl", tasks)
     ids = [task["instance_id"] for task in tasks]
-    report = folder / "gold.known-fixes.json"
+    report = folder / f"{model_name.replace('/', '__')}.{run_id}.json"
     report.unlink(missing_ok=True)  # so a crash can't be mistaken for the last run's result
+    if predictions != "gold":
+        predictions = str(predictions.resolve())  # the grader runs in another folder
     args = [sys.executable, "-m", "coding_agent.eval.locked_grader"]
-    args += ["--dataset_name", "tasks.jsonl", "--predictions_path", "gold"]
-    args += ["--run_id", "known-fixes", "--max_workers", str(WORKERS), "--instance_ids", *ids]
+    args += ["--dataset_name", "tasks.jsonl", "--predictions_path", predictions]
+    args += ["--run_id", run_id, "--max_workers", str(WORKERS), "--instance_ids", *ids]
     done = subprocess.run(args, cwd=folder, check=False)  # it writes its logs where it runs
     if not report.exists():
         raise RuntimeError(f"The grader wrote no report (exit code {done.returncode}).")

@@ -106,6 +106,21 @@ def test_known_fixes_are_graded_in_the_run_folder(tmp_path, monkeypatch):
     assert args[ids + 1 : ids + 3] == ["a-1", "b-2"]
 
 
+def test_recorded_fixes_are_graded_from_their_file(tmp_path, monkeypatch):
+    """The report's name comes from the model and the run, as the grader makes it."""
+    recorded = tmp_path / "predictions-1.jsonl"
+
+    def grader(args, cwd, check):
+        assert args[args.index("--predictions_path") + 1] == str(recorded.resolve())
+        found = report(resolved_ids=["a-1"], empty_patch_ids=["b-2"])
+        (Path(cwd) / "org__model.run-1.json").write_text(json.dumps(found))
+        return subprocess.CompletedProcess(args, 0)
+
+    monkeypatch.setattr(subprocess, "run", grader)
+    results = grade.grade(TASKS, tmp_path / "harness", recorded, "org/model", "run-1")
+    assert results == {"a-1": Result("resolved"), "b-2": Result("empty patch")}
+
+
 def test_an_old_report_is_never_read_when_the_grader_crashes(tmp_path, monkeypatch):
     (tmp_path / "gold.known-fixes.json").write_text(json.dumps(report(resolved_ids=["a-1"])))
     crash = subprocess.CompletedProcess([], 1)
