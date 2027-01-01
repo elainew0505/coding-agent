@@ -239,15 +239,24 @@ def review(diff, root, ask=None, out=print):
 
 
 def write_trajectory(
-    root, task, run, outcome, model=MODEL, tool_set=TOOL_SET, version=None, settings=NORMAL
+    root,
+    task,
+    run,
+    outcome,
+    model=MODEL,
+    tool_set=TOOL_SET,
+    version=None,
+    settings=NORMAL,
+    path=None,
 ):
-    """Save the run to .agent/trajectories/<timestamp>.json and return the path.
+    """Save the run and return the path: `path`, or a new .agent/trajectories/<timestamp>.json.
 
     Holds the request settings, every message and the result. Never the API
     key: it lives only inside the SDK client, which is not saved.
     """
     run = run or Run(messages=[], stop_reason="not started")
-    path = _agent_file(root, "trajectories", "json")
+    path = path or _agent_file(root, "trajectories", "json")
+    path.parent.mkdir(parents=True, exist_ok=True)
     data = {
         "task": task,
         "version": version,  # which coding-agent ran

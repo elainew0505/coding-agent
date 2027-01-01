@@ -5,7 +5,7 @@ import itertools
 
 from anthropic.types.beta import BetaMessage
 
-from coding_agent.sandbox import CommandResult, SandboxError
+from coding_agent.sandbox import CommandResult, Diff, SandboxError
 
 _ids = itertools.count(1)
 
@@ -51,6 +51,8 @@ def reply(*commands, text="", stop_reason=None, input_tokens=100, output_tokens=
 class FakeModel:
     """Returns scripted replies in order (or raises one, if it's an exception).
     Records the history it was given on each call."""
+
+    name = "fake"
 
     def __init__(self, *replies, tool_set="bash"):
         self.replies = list(replies)
@@ -132,6 +134,29 @@ class FakeSandbox:
             raise SandboxError(f"head: cannot open '{path}' for reading: No such file or directory")
         data = self.files[path]
         return data[:limit], len(data) > limit
+
+
+class EvalSandbox(FakeSandbox):
+    """Enough of a sandbox for a whole run: the agent's only change is one line."""
+
+    def __init__(self, image, settings):
+        super().__init__()
+        self.closed = False
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.closed = True
+
+    def exec(self, *argv):
+        pass
+
+    def baseline(self, tracked_only):
+        pass
+
+    def diff(self):
+        return Diff(b"+fixed\n", "")
 
 
 # The one source file of the `repo` fixture (conftest.py), with its bug and without.

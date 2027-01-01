@@ -16,7 +16,7 @@ What's done, what's next, and ideas for later. When something is picked up, it g
 
 ## Now
 
-**The eval:** Tasks 1 to 7 of 12 are done: the grader works on the Mac, and the 50 tasks are split into 12 to improve the agent on and 38 to measure it, 4 of them excluded because their tests need the internet. The other 46 known fixes pass. The sandbox and model take their settings from the caller. A run is split into Setup and Finish (`modes.py`). The eval's own Setup opens a task's image in our sandbox and removes any later git history. The eval has its own first message. The grader's containers are locked down too. One task works from start to finish with a scripted model. Task 8, running many tasks, is next. [0008](decisions/0008-eval.md) § Tasks
+**The eval:** Tasks 1 to 8 of 12 are done: the grader works on the Mac, and the 50 tasks are split into 12 to improve the agent on and 38 to measure it, 4 of them excluded because their tests need the internet. The other 46 known fixes pass. The sandbox and model take their settings from the caller. A run is split into Setup and Finish (`modes.py`). The eval's own Setup opens a task's image in our sandbox and removes any later git history. The eval has its own first message. The grader's containers are locked down too. `coding-agent eval` runs many tasks and can carry on after a stop; it hasn't been tried with the real Claude. Task 9, the cost limits, is next. [0008](decisions/0008-eval.md) § Tasks
 
 ## Next
 

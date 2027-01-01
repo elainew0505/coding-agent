@@ -27,7 +27,7 @@ from coding_agent.model import Model
 from coding_agent.sandbox import Diff
 from coding_agent.tools import definitions
 
-from fakes import FakeClient, FakeModel, FakeSandbox, reply
+from fakes import EvalSandbox, FakeClient, FakeModel, reply
 
 
 def test_the_image_and_settings_are_the_tasks_own():
@@ -91,29 +91,6 @@ def test_finish_adds_one_line_per_task_and_asks_nothing(tmp_path):
     ]
 
 
-class OneTaskSandbox(FakeSandbox):
-    """Enough of a sandbox for a whole run: the agent's only change is one line."""
-
-    def __init__(self, image, settings):
-        super().__init__()
-        self.closed = False
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        self.closed = True
-
-    def exec(self, *argv):
-        pass
-
-    def baseline(self, tracked_only):
-        pass
-
-    def diff(self):
-        return Diff(b"+fixed\n", "")
-
-
 TASK = {"instance_id": "a-1", "image": "img/a", "problem_statement": ISSUE}
 API_ERROR = anthropic.APIConnectionError(request=httpx2.Request("POST", "https://x"))
 
@@ -126,16 +103,14 @@ API_ERROR = anthropic.APIConnectionError(request=httpx2.Request("POST", "https:/
         ("refusal", [reply(text="No.", stop_reason="refusal")]),
         ("context_full", [reply("ls", input_tokens=10**6)]),
         ("call_cap", [reply("ls") for _ in range(MAX_CALLS)]),
-        ("api_error", [API_ERROR]),
+        ("api_error", [reply("ls"), API_ERROR]),
     ],
 )
 def test_the_fix_is_recorded_however_the_run_stopped(tmp_path, monkeypatch, stop_reason, replies):
-    monkeypatch.setattr(runner, "Sandbox", OneTaskSandbox)
-    path = tmp_path / "p.jsonl"
-    finish = RecordPrediction(path, "a-1", "fake")
-    run = runner.run_one(TASK, FakeModel(*replies), finish, out=lambda *_: None)
+    monkeypatch.setattr(runner, "Sandbox", EvalSandbox)
+    run = runner.run_one(TASK, FakeModel(*replies), tmp_path, out=lambda *_: None)
     assert run.stop_reason == stop_reason
-    assert [p["model_patch"] for p in predictions(path)] == ["+fixed\n"]
+    assert [p["model_patch"] for p in predictions(tmp_path / "predictions-1.jsonl")] == ["+fixed\n"]
 
 
 if __name__ == "__main__":

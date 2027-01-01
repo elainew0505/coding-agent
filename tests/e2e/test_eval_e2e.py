@@ -23,7 +23,7 @@ import pytest
 from coding_agent.eval.grade import Result, grade
 from coding_agent.eval.mode import ImageSetup, RecordPrediction
 from coding_agent.eval.runner import run_one
-from coding_agent.sandbox import Sandbox, SandboxError
+from coding_agent.sandbox import LABEL, Sandbox, SandboxError
 
 from fakes import FakeModel, reply
 
@@ -124,11 +124,19 @@ def test_one_task_from_start_to_finish_and_graded(image, tmp_path):
         pytest.skip(f"{task['image']} isn't downloaded")
     write_fix = f"cat > /tmp/fix.diff <<'END'\n{task['patch']}\nEND\npatch -p1 < /tmp/fix.diff"
     model = FakeModel(reply(write_fix), reply(text="Fixed."))
-    path = tmp_path / "predictions-1.jsonl"
-    run = run_one(task, model, RecordPrediction(path, task["instance_id"], "fake"))
-    assert run.stop_reason == "done"
-    results = grade([task], tmp_path / "harness", path, "fake", "e2e")
+    assert run_one(task, model, tmp_path).stop_reason == "done"
+    results = grade([task], tmp_path / "harness", tmp_path / "predictions-1.jsonl", "fake", "e2e")
     assert results == {task["instance_id"]: Result("resolved")}
+
+
+def test_ctrl_c_leaves_no_container_and_records_nothing(image, tmp_path, monkeypatch):
+    monkeypatch.setattr(ImageSetup, "prepare", lambda self, sandbox: sandbox.baseline())
+    task = {"instance_id": "a-1", "image": image, "problem_statement": "x"}
+    run = run_one(task, FakeModel(reply("ls"), KeyboardInterrupt()), tmp_path)
+    assert run.stop_reason == "interrupted"
+    assert not (tmp_path / "predictions-1.jsonl").exists()
+    left = ["docker", "ps", "-aq", "--filter", f"label={LABEL}"]
+    assert subprocess.run(left, capture_output=True, check=True).stdout == b""
 
 
 def test_a_model_that_does_nothing_gives_an_empty_patch(image, project, tmp_path):

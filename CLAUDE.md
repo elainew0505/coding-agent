@@ -26,6 +26,7 @@ uv tool install --editable . # put `coding-agent` on your PATH; run it from any 
 uv run pytest                # unit + Docker tests (no network; Docker tests skip if Docker isn't running)
 uv run pytest --ignore tests/e2e # unit tests only: a few seconds, no Docker
 uv run pytest --live         # also real-API tests (cost money; only the user runs these, never an agent)
+coding-agent eval --dev --limit 1 # the eval, on one practice task (costs money; only the user runs it, never an agent)
 uv run ruff check . && uv run ruff format .
 uv run pyright
 ```

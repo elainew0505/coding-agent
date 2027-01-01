@@ -16,6 +16,13 @@ def _docker(*args):
     return subprocess.run(["docker", *args], capture_output=True, check=False, text=True)
 
 
+def docker_running():
+    try:
+        return _docker("info").returncode == 0
+    except FileNotFoundError:  # not installed
+        return False
+
+
 def free_gb():
     """Free space on Docker's own disk, which has a limit of its own. Asked from inside a
     container of the agent's image, because the host can't see it."""

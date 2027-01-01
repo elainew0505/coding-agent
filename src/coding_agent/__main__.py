@@ -2,6 +2,7 @@
 __main__.py - the coding-agent command (SPEC.md § How a run works).
 
   coding-agent [--model ID] [--bash-only] [--trace] "<task>"   (or: python -m coding_agent ...)
+  coding-agent eval [options]                                  (eval/runner.py)
 
 The model defaults to config.MODEL (Claude Haiku 5.5, the cheapest); pass
 --model claude-opus-5-5 for the strongest. The model gets run_command and the
@@ -28,7 +29,8 @@ from coding_agent.sandbox import Sandbox, SandboxError, find_repo_root
 from coding_agent.tracing import OFF, start
 
 USAGE = (
-    'usage: coding-agent [--model ID] [--bash-only] [--trace] "<task>"   (run inside a git repo)'
+    'usage: coding-agent [--model ID] [--bash-only] [--trace] "<task>"   (run inside a git repo)\n'
+    "       coding-agent eval [options]   (measure the agent; see docs/decisions/0008-eval.md)"
 )
 
 TRACE_HELP = """Error: --trace needs extra packages. In the coding-agent folder, run:
@@ -91,7 +93,12 @@ def main(argv=None, model=None, image=IMAGE):
 
     `model` and `image` are only swapped out by tests.
     """
-    parsed = parse_args(sys.argv[1:] if argv is None else argv)
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["eval"]:
+        from coding_agent.eval.runner import main as run_eval  # it imports this module
+
+        return run_eval(argv[1:], model)
+    parsed = parse_args(argv)
     if parsed is None:
         print(USAGE, file=sys.stderr)
         return 2
