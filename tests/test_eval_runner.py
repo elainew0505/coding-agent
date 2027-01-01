@@ -14,12 +14,13 @@ Or by hand:
 
 import json
 import sys
+from contextlib import contextmanager
 
 import anthropic
 import httpx2
 import pytest
 
-from coding_agent import __main__
+from coding_agent import __main__, tracing
 from coding_agent.eval import dataset, rehearsal, report, runner
 from coding_agent.eval.grade import Result
 from coding_agent.sandbox import SandboxError
@@ -243,6 +244,69 @@ def test_the_command_passes_its_options_on(runs):
     args = ["eval", "--dev", "--limit", "1", "--run-id", "r"]
     assert __main__.main(args, model=FakeModel(DONE)) == 0
     assert (runs / "r" / "predictions-1.jsonl").exists()
+
+
+# --- --trace ------------------------------------------------------------------
+
+
+class FakeTracing:
+    """Records the run spans, and the tool calls inside them, as (kind, name, output)."""
+
+    def __init__(self):
+        self.spans, self.closed = [], 0
+
+    @contextmanager
+    def span(self, kind, name, given):
+        yield lambda output, error=None: self.spans.append((kind, name, output))
+
+    def close(self):
+        self.closed += 1
+
+
+def test_trace_shows_each_task_as_its_own_run(runs, monkeypatch):
+    viewer = FakeTracing()
+    monkeypatch.setattr(tracing, "start", lambda: viewer)
+    model = FakeModel(reply("ls"), DONE, DONE)
+    assert runner.main(["--trace", "--limit", "2", "--run-id", "r"], model) == 0
+    assert [(kind, name) for kind, name, _ in viewer.spans] == [
+        ("tool", "run_command"),
+        ("agent", IDS[0]),  # closes after the tool call inside it
+        ("agent", IDS[1]),
+    ]
+    assert viewer.spans[1][2] == "done"
+    assert viewer.closed == 1
+
+
+def test_trace_is_off_unless_asked_for(runs, monkeypatch):
+    monkeypatch.setattr(tracing, "start", None)  # calling it would fail
+    assert runner.main(["--limit", "1", "--run-id", "r"], FakeModel(DONE)) == 0
+
+
+def test_a_stopped_trace_is_sent_and_carries_on_with_trace(runs, monkeypatch, capsys):
+    viewer = FakeTracing()
+    monkeypatch.setattr(tracing, "start", lambda: viewer)
+    args = ["--trace", "--limit", "1", "--run-id", "r"]
+    assert runner.main(args, FakeModel(KeyboardInterrupt())) == 1
+    assert viewer.closed == 1
+    assert "--run-id r --trace" in capsys.readouterr().out
+
+
+def test_trace_without_phoenix_stops_before_it_costs_anything(runs, monkeypatch, capsys):
+    monkeypatch.setattr(tracing, "start", lambda: tracing.OFF)
+    assert runner.main(["--trace", "--limit", "1", "--run-id", "r"], FakeModel()) == 1
+    assert "docker start phoenix" in capsys.readouterr().err
+    assert list(runs.iterdir()) == []
+
+
+def test_trace_without_its_packages_says_how_to_get_both_extras(runs, monkeypatch, capsys):
+    def start():
+        raise ImportError
+
+    monkeypatch.setattr(tracing, "start", start)
+    assert runner.main(["--trace", "--limit", "1", "--run-id", "r"], FakeModel()) == 1
+    err = capsys.readouterr().err
+    assert "'.[trace,eval]'" in err and "--extra trace --extra eval" in err
+    assert list(runs.iterdir()) == []
 
 
 # --- the rehearsal: a fake model on every task --------------------------------

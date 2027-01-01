@@ -14,6 +14,7 @@ from dataclasses import asdict
 from datetime import datetime
 from importlib.metadata import version
 
+from coding_agent import tracing
 from coding_agent.__main__ import agent_version, summary
 from coding_agent.agent import Run, run_task, visible, write_trajectory
 from coding_agent.config import EVAL_MAX_COST, MODEL, PRICES, TOOL_SET
@@ -38,20 +39,25 @@ from coding_agent.sandbox import Sandbox, SandboxError
 
 RUNS = EVALS.parent / "runs"  # git-ignored
 
-USAGE = """usage: coding-agent eval [--model ID] [--bash-only] [--dev]
+USAGE = """usage: coding-agent eval [--model ID] [--bash-only] [--dev] [--trace]
                          [--limit N | --instances ID,...] [--max-cost DOLLARS] [--run-id ID]
   --dev         the development set, instead of the test set
+  --trace       show each task in Phoenix, which must be running
   --max-cost N  start no new task once the run has cost about this much (default: 5)
   --run-id ID   the run's name; with the name of a stopped run, carry on with it"""
 
 INSTALL_HELP = """Error: the eval needs extra packages. In the coding-agent folder, run:
-  uv tool install --editable '.[eval]'   (for the coding-agent command)
-  uv sync --extra eval                   (for uv run coding-agent)"""
+  uv tool install --editable '.[{extras}]'   (for the coding-agent command)
+  uv sync {flags}   (for uv run coding-agent)"""
 
 
 def parse_args(args):
     """The options that were given, by name, or None if the command line is wrong."""
-    flags = {"--bash-only": ("tool_set", "bash"), "--dev": ("set", "dev")}
+    flags = {
+        "--bash-only": ("tool_set", "bash"),
+        "--dev": ("set", "dev"),
+        "--trace": ("trace", True),
+    }
     values = {"--model": "model", "--limit": "limit", "--instances": "instances"}
     values |= {"--max-cost": "max_cost", "--run-id": "run_id"}
     options, args = {}, list(args)
@@ -148,7 +154,7 @@ def check_cost(folder, max_cost):
         )
 
 
-def run_tasks(tasks, model, folder, max_cost):
+def run_tasks(tasks, model, folder, max_cost, viewer=tracing.OFF):
     """Run the tasks that are left. Returns False if Ctrl+C stopped it (R5)."""
     done, agent = finished(folder), agent_version()
     for number, task in enumerate(tasks, start=1):
@@ -158,7 +164,7 @@ def run_tasks(tasks, model, folder, max_cost):
         check_cost(folder, max_cost)
         print(f"\n=== {instance_id} ({number} of {len(tasks)}) ===")
         try:
-            run = run_one(task, model, folder, agent=agent)
+            run = run_one(task, model, folder, agent=agent, viewer=viewer)
         except SandboxError as e:
             if not docker_running():
                 raise RuntimeError("Docker has stopped. Start it, then carry on with the run.")
@@ -176,7 +182,7 @@ def run_tasks(tasks, model, folder, max_cost):
     return True
 
 
-def run_one(task, model, folder, out=print, agent=None):
+def run_one(task, model, folder, out=print, agent=None, viewer=tracing.OFF):
     """Let the agent work on one task and record its changes, whatever made it stop (A5),
     except Ctrl+C (R5) or never reaching Claude. Its log is always saved. Returns the Run."""
     instance_id, setup = task["instance_id"], ImageSetup(task["image"])
@@ -186,7 +192,9 @@ def run_one(task, model, folder, out=print, agent=None):
     try:
         with Sandbox(setup.image, settings) as sandbox:
             setup.prepare(sandbox)
-            run_task(run, model, sandbox, out=out, settings=settings)
+            with viewer.span("agent", instance_id, task["problem_statement"]) as end_span:
+                run_task(run, model, sandbox, out=out, tracing=viewer, settings=settings)
+                end_span(run.stop_reason)
             if run.stop_reason != "interrupted" and not _never_reached_claude(run):
                 outcome = finish.finish(sandbox.diff())
     finally:
@@ -226,10 +234,15 @@ def main(args, model=None):
         return 1
     run_id = options.get("run_id") or datetime.now().strftime("%Y%m%d-%H%M%S")
     folder = RUNS / run_id
-    carry_on = f"Carry on with: coding-agent eval --run-id {run_id}"
+    trace, viewer = options.get("trace", False), tracing.OFF
+    carry_on = f"Carry on with: coding-agent eval --run-id {run_id}{' --trace' * trace}"
     try:
         if not docker_running():
             raise RuntimeError("Docker isn't running. Start Docker Desktop and try again.")
+        if trace:
+            viewer = tracing.start()
+            if viewer is tracing.OFF:  # before any money is spent
+                raise RuntimeError("start it with: docker start phoenix (or leave out --trace)")
         begin = resume if (folder / "meta.json").exists() else start
         meta, tasks = begin(folder, options)
         model = model or Model(
@@ -237,12 +250,14 @@ def main(args, model=None):
         )
         max_cost = options.get("max_cost", meta["max_cost"])
         print(f"Run {run_id}: {len(tasks)} tasks from the {meta['set']} set, {meta['model']}")
-        complete = run_tasks(tasks, model, folder, max_cost)
+        complete = run_tasks(tasks, model, folder, max_cost, viewer)
         if complete:
             print("\nGrading the fixes ...", flush=True)
             print(f"\n{write_report(folder)}")
     except ImportError:
-        print(INSTALL_HELP, file=sys.stderr)
+        extras = ["trace", "eval"] if trace else ["eval"]  # installing one removes the other
+        flags = " ".join(f"--extra {name}" for name in extras)
+        print(INSTALL_HELP.format(extras=",".join(extras), flags=flags), file=sys.stderr)
         return 1
     except (ValueError, RuntimeError) as e:
         print(f"Error: {e}", file=sys.stderr)
@@ -251,6 +266,8 @@ def main(args, model=None):
         return 1
     except KeyboardInterrupt:  # outside the agent's own work, such as opening an image
         complete = False
+    finally:
+        viewer.close()
     if (cost := spent(folder)) is not None:
         print(f"\nThe whole run so far: about ${cost:.4f}")
     print(f"\nThe report: {folder / 'report.md'}" if complete else f"\nStopped. {carry_on}")

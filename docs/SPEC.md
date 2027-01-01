@@ -252,6 +252,7 @@ The eval has its own first message ([0008](decisions/0008-eval.md), A4).
 - A tool call is marked as an error when Claude was told `is_error`, or when it was interrupted
 - Spans go only to `http://127.0.0.1:6006`. No environment variable or proxy setting can redirect them
 - If Phoenix isn't running, the run says so once and goes on without it. If it stops or hangs during a run, the end waits at most 5 seconds and says that what Phoenix shows may be incomplete
+- `coding-agent eval --trace` shows each task as its own run, named after the task. There, if Phoenix isn't running, nothing starts, because the run would cost money without being recorded
 - Without the extra's packages, `--trace` says how to install them and stops before Docker starts
 - Never the API key
 

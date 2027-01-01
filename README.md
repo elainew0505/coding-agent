@@ -116,6 +116,7 @@ coding-agent eval --max-cost 2          # the test set, with a $2 limit
 ```
 
 - **Options:** `--model` and `--bash-only` work as in a normal run. `--instances ID,...` picks tasks by name.
+- **See each step:** add `--trace` to view every task in [Phoenix](#see-a-run-step-by-step-optional), which must be running (`docker start phoenix`). It can't be added to a run afterwards.
 - **Cost:** no new task starts once the run has cost about `--max-cost` dollars ($5 unless you say otherwise). The last task can go a little over.
 - **Stop and carry on:** Ctrl+C stops the run and shows the command to carry on, `coding-agent eval --run-id <run id>`. Finished tasks aren't run or paid for again.
 - **One at a time:** starting any other `coding-agent` run, or the Docker tests, removes the eval's container.
