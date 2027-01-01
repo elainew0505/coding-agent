@@ -1,0 +1,16 @@
+# The development set: 12 of the 50 tasks of SWE-bench Verified Mini, to try ideas and debug on.
+# The other 38 are in tasks.txt and are only for measuring (docs/decisions/0008-eval.md, E6).
+# Picked before any model run: for Django and Sphinx separately, sort the 25 ids,
+# random.Random(0).shuffle(ids), take the first 6.
+django__django-12262
+django__django-11790
+django__django-12774
+django__django-12308
+django__django-11964
+django__django-11951
+sphinx-doc__sphinx-8548
+sphinx-doc__sphinx-10323
+sphinx-doc__sphinx-9461
+sphinx-doc__sphinx-9229
+sphinx-doc__sphinx-7748
+sphinx-doc__sphinx-7590

@@ -16,6 +16,7 @@ A coding agent written in Python: a CLI that takes a task, calls Claude through 
 - `anthropic` (official SDK) for all model calls — no raw HTTP, no OpenAI-compatible shims
 - No other runtime dependencies except `pydantic`, for tool-input validation: the CLI is plain `sys.argv`/`input()`/`print()`, config is constants in `config.py`
 - Optional `trace` extra, for `--trace` only: OpenTelemetry packages that send a run to Phoenix (`0009`)
+- Optional `eval` extra, for the eval only: `swebench`, the official grader (`0008`)
 
 ## Commands
 
@@ -25,6 +26,7 @@ uv tool install --editable . # put `coding-agent` on your PATH; run it from any 
 uv run pytest                # unit + Docker tests (no network; Docker tests skip if Docker isn't running)
 uv run pytest --ignore tests/e2e # unit tests only: a few seconds, no Docker
 uv run pytest --live         # also real-API tests (cost money; only the user runs these, never an agent)
+coding-agent eval --dev --limit 1 # the eval, on one practice task (costs money; only the user runs it, never an agent)
 uv run ruff check . && uv run ruff format .
 uv run pyright
 ```
@@ -59,7 +61,9 @@ Read `docs/SPEC.md` and `docs/backlog.md` before starting a task. Update docs in
 
 - `docs/SPEC.md`: what the agent does: scope, rules, success criteria. Update it before the code when requirements change. Always / ask first / never boundaries live in the `security-and-hardening` skill.
 - `docs/backlog.md`: what is done, in progress, next and later; where a new session picks up. Use it, and a plan section in the feature's note, wherever a skill says `tasks/plan.md` or `tasks/todo.md`.
-- `docs/decisions/NNNN-title.md`: one note per feature or hard-to-reverse choice. Follow `0004-read-file.md`. No separate architecture doc.
+- `docs/decisions/NNNN-title.md`: one note per feature or hard-to-reverse choice. Follow `0004-read-file.md`.
+- `docs/ai-decisions/NNNN-title.md`: every silent decision, meaning a choice you made without asking the user. Use the feature note's number and name. One line each: what you chose, the alternative, and why. Write it in the same commit as the code, and mention it in your summary.
+- `docs/README.md`: the architecture on one page. Update it when a part is added or moves.
 
 ## Working style
 

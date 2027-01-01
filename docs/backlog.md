@@ -16,13 +16,12 @@ What's done, what's next, and ideas for later. When something is picked up, it g
 
 ## Now
 
-Nothing in progress. The eval is next: Task 1 in [0008](decisions/0008-eval.md) § Tasks.
+**The eval:** Tasks 1 to 11 of 12 are done: the grader works on the Mac, and the 50 tasks are split into 12 to improve the agent on and 38 to measure it, 4 of them excluded because their tests need the internet. The other 46 known fixes pass. The sandbox and model take their settings from the caller. A run is split into Setup and Finish (`modes.py`). The eval's own Setup opens a task's image in our sandbox and removes any later git history. The eval has its own first message. The grader's containers are locked down too. `coding-agent eval` runs many tasks and can carry on after a stop, with a spending limit. The real Haiku has solved one development task (`django-12262`, about $0.003). A finished run is graded and gets a report. With a fake model that writes the known fixes, all 46 tasks are resolved; with one that does nothing, all 46 are empty. The first real run on the development set resolved 6 of 12; the failures are explained in `0008` § The first development run. Next: improve the agent on the development set, then Task 12's run on the test set. [0008](decisions/0008-eval.md) § Tasks
 
 ## Next
 
 | Feature | What it is | To decide first |
 |---|---|---|
-| **The eval** (`coding-agent eval`): 50 real GitHub issues from SWE-bench, with pass rate and cost | It shows how good the agent is, and whether later features help. Fully planned: [0008](decisions/0008-eval.md) | Whether to add the `swebench` package, for the eval only |
 | **Skills** | Saved instructions in a `SKILL.md`, run by typing `/name` or picked by Claude. Ported from the CodeCrafters repo | Where they load from. `SPEC.md` says nothing in the target repo may configure the agent; `~/.coding-agent/skills/` would keep that rule |
 | **Subagents** | An `Agent` tool that hands a task to a fresh conversation and gets a report back. Ported from the CodeCrafters repo | How a subagent shares the parent's container, limits and cost |
 | **Research: memory and long-running tasks** | How the agent can keep working past one context window (history summaries), resume a stopped run, go past 50 model calls, and remember useful facts between runs. The result is a decision note, not code. After the eval, which shows how often runs hit these limits | What may be remembered, and where it's stored. Nothing in the target repo may configure the agent, and saved notes could carry injected instructions into later runs |

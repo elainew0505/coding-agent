@@ -10,8 +10,8 @@ from coding_agent.config import (
     FILE_MAX_BYTES,
     FILE_MAX_WRITE_BYTES,
     FILE_OUTPUT_CHARS,
+    NORMAL,
 )
-from coding_agent.sandbox import WORKDIR
 
 # SPEC.md § System prompt: one per tool set (T1). They name no folder and say
 # nothing about git or who checks the work: first_message() does, because those
@@ -42,9 +42,9 @@ def first_message(task):
     """The first user message of a `coding-agent` run: the facts of this mode,
     then the task as typed (SPEC.md § First message)."""
     return f"""\
-The repo is a copy of the user's repo at {WORKDIR}, your working folder.
+The repo is a copy of the user's repo at {NORMAL.workdir}, your working folder.
 
-- {WORKDIR} is not a git repo and must not become one: don't run `git init` \
+- {NORMAL.workdir} is not a git repo and must not become one: don't run `git init` \
 anywhere in it. The harness tracks your changes itself.
 - When you finish, the user reviews a diff of every change you made, so keep \
 changes focused on the task.
@@ -52,6 +52,22 @@ changes focused on the task.
 The task:
 
 {task}"""
+
+
+def eval_first_message(issue, workdir):
+    """The first user message of an eval run (docs/decisions/0008-eval.md, A4)."""
+    return f"""\
+The project is at {workdir}, your working folder, and its Python environment is active.
+
+- {workdir} is a git repo, at a commit that still has the issue below. You can \
+look at its history, but don't commit, stash or check out anything.
+- Reproduce the problem before you fix it.
+- Change the project's source files only, not its tests or configuration.
+- Delete any scratch files you made.
+
+Fix this issue:
+
+{issue}"""
 
 
 # What the model is told about run_command (SPEC.md § The run_command tool), one per tool set.

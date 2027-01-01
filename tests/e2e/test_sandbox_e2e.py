@@ -11,6 +11,7 @@ Or by hand:
   uv run python tests/e2e/test_sandbox_e2e.py --list      # list the test names
 """
 
+import json
 import os
 import signal
 import subprocess
@@ -19,7 +20,7 @@ import threading
 
 import pytest
 
-from coding_agent.config import MAX_TIMEOUT
+from coding_agent.config import MAX_TIMEOUT, Settings
 from coding_agent.sandbox import (
     Sandbox,
     SandboxError,
@@ -27,6 +28,8 @@ from coding_agent.sandbox import (
     demo,
     find_repo_root,
 )
+
+from fakes import BROKEN, FIXED
 
 
 @pytest.fixture
@@ -53,6 +56,37 @@ def test_no_network(sb):
         "python -c \"import urllib.request; urllib.request.urlopen('https://example.com', timeout=5)\""
     )
     assert r.exit_code != 0
+
+
+def test_another_working_folder_is_used_by_every_command(image, repo):
+    settings = Settings(workdir="/testbed", setup="export READY=yes", timeout=1)
+    with Sandbox(image, settings) as sandbox:
+        sandbox.copy_in(repo)
+        sandbox.baseline()
+        assert sandbox.run("pwd; echo $READY").output == "/testbed\nyes\n"
+        assert sandbox.run("sleep 5").timed_out  # the default timeout is the settings' one
+        assert sandbox.read_bytes("app.py", 1000) == (BROKEN.encode(), False)
+        sandbox.write_bytes("app.py", FIXED.encode())
+        assert sandbox.run("cat /testbed/app.py").output == FIXED
+        assert "+    return a + b" in sandbox.diff().patch.decode()
+
+
+def test_other_settings_keep_the_same_lockdown(image):
+    def limits(settings):
+        with Sandbox(image, settings) as sandbox:
+            r = subprocess.run(
+                ["docker", "inspect", "--format", "{{json .HostConfig}}", sandbox.name],
+                capture_output=True,
+                check=True,
+            )
+            return json.loads(r.stdout)
+
+    normal = limits(Settings())
+    other = limits(Settings(workdir="/testbed", setup="true", memory="1g"))
+    assert (normal.pop("Memory"), other.pop("Memory")) == (2 * 1024**3, 1024**3)
+    assert normal.pop("MemorySwap") == 2 * other.pop("MemorySwap")
+    assert normal == other
+    assert normal["NetworkMode"] == "none" and normal["CapDrop"] == ["ALL"]
 
 
 def test_command_never_reaches_a_host_shell(sb, tmp_path):
@@ -250,7 +284,7 @@ def test_demo_reports_a_failing_test_run_as_a_failure(image, repo, monkeypatch, 
 
 def test_a_file_written_by_relative_path_is_read_back_by_run(sb):
     # Checks the working folder: a relative path must land in /workspace, not in
-    # `_exec`'s "/", and the missing folders must be created.
+    # `exec`'s "/", and the missing folders must be created.
     sb.write_bytes("new/deep/f.txt", b"hello\n")
     assert sb.run("cat new/deep/f.txt").output == "hello\n"
     assert sb.read_bytes("new/deep/f.txt", 100) == (b"hello\n", False)

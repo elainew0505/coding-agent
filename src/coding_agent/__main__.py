@@ -2,6 +2,7 @@
 __main__.py - the coding-agent command (SPEC.md § How a run works).
 
   coding-agent [--model ID] [--bash-only] [--trace] "<task>"   (or: python -m coding_agent ...)
+  coding-agent eval [options]                                  (eval/runner.py)
 
 The model defaults to config.MODEL (Claude Haiku 5.5, the cheapest); pass
 --model claude-opus-5-5 for the strongest. The model gets run_command and the
@@ -19,15 +20,17 @@ import sys
 from importlib.metadata import version as package_version
 from pathlib import Path
 
-from coding_agent.agent import Run, review, run_task, write_trajectory
+from coding_agent.agent import Run, run_task, write_trajectory
 from coding_agent.config import IMAGE, MODEL, TOOL_SET
 from coding_agent.cost import total_cost
 from coding_agent.model import Model
+from coding_agent.modes import CopyInSetup, ReviewAndApply
 from coding_agent.sandbox import Sandbox, SandboxError, find_repo_root
 from coding_agent.tracing import OFF, start
 
 USAGE = (
-    'usage: coding-agent [--model ID] [--bash-only] [--trace] "<task>"   (run inside a git repo)'
+    'usage: coding-agent [--model ID] [--bash-only] [--trace] "<task>"   (run inside a git repo)\n'
+    "       coding-agent eval [options]   (measure the agent; see docs/decisions/0008-eval.md)"
 )
 
 TRACE_HELP = """Error: --trace needs extra packages. In the coding-agent folder, run:
@@ -90,7 +93,12 @@ def main(argv=None, model=None, image=IMAGE):
 
     `model` and `image` are only swapped out by tests.
     """
-    parsed = parse_args(sys.argv[1:] if argv is None else argv)
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["eval"]:
+        from coding_agent.eval.runner import main as run_eval  # it imports this module
+
+        return run_eval(argv[1:], model)
+    parsed = parse_args(argv)
     if parsed is None:
         print(USAGE, file=sys.stderr)
         return 2
@@ -109,7 +117,9 @@ def main(argv=None, model=None, image=IMAGE):
         print("Error: set ANTHROPIC_API_KEY to your Anthropic API key.", file=sys.stderr)
         return 1
 
-    model = model or Model(model_name, tool_set=tool_set)
+    setup, finish = CopyInSetup(root, image), ReviewAndApply(root)
+    settings = setup.settings
+    model = model or Model(model_name, tool_set=tool_set, settings=settings)
     version = agent_version()  # now: applying a diff to coding-agent's own repo changes it
     run, outcome, code = None, "not reviewed", 0
     try:
@@ -118,28 +128,28 @@ def main(argv=None, model=None, image=IMAGE):
         print(TRACE_HELP, file=sys.stderr)
         return 1
     try:
-        with Sandbox(image) as sandbox:  # removes the container on exit, error or Ctrl+C (S6)
-            report = sandbox.copy_in(root)
-            sandbox.baseline()
-            print(f"Copied {len(report.copied)} files into {sandbox.name}.")
-            if report.skipped_secret:
-                print(f"Not copied (secrets or .agent/): {', '.join(report.skipped_secret)}")
-
+        # S6: leaving this block removes the container: normally, on an error or on Ctrl+C.
+        with Sandbox(setup.image, settings) as sandbox:
+            setup.prepare(sandbox)
             print(f"Model: {model_name}")
-            run = Run.for_task(task)  # held here, so a crash still leaves its history
-            with tracing.span("agent", "run", task) as finish:
-                run_task(run, model, sandbox, tracing=tracing)
-                finish(run.stop_reason)
+            run = Run.for_task(
+                task, setup.first_message
+            )  # held here, so a crash still leaves its history
+            with tracing.span("agent", "run", task) as end_span:
+                run_task(run, model, sandbox, tracing=tracing, settings=settings)
+                end_span(run.stop_reason)
             if run.detail:
                 print(run.detail)
-            outcome = review(sandbox.diff(), root)  # D6: every run ends in review
+            outcome = finish.finish(sandbox.diff())  # D6: every run ends in review
     except SandboxError as e:
         print(f"Error: {e}", file=sys.stderr)
         code = 1
     except KeyboardInterrupt:  # outside the loop (copy-in, diff): nothing to review
         print("\nStopped.")
     finally:
-        path = write_trajectory(root, task, run, outcome, model_name, model.tool_set, version)
+        path = write_trajectory(
+            root, task, run, outcome, model_name, model.tool_set, version, settings
+        )
         if run:
             print(summary(run))
         print(f"Trajectory: {path}")

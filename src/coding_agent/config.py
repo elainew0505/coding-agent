@@ -1,9 +1,12 @@
 """
 config.py - every setting in one place (SPEC.md L9, S9).
 
-Plain constants: there is no config file, and nothing is read from the repo
-you point the agent at, so a repo can't change its own limits (SPEC.md Scope).
+Plain constants, and the Settings that differ between a normal run and the eval. There is
+no config file, and nothing is read from the repo you point the agent at, so a repo can't
+change its own limits (SPEC.md Scope).
 """
+
+from dataclasses import dataclass
 
 # --- model (L1, L6) ----------------------------------------------------------
 MODEL = "claude-haiku-5-5"  # the cheapest; pass --model claude-opus-5-5 for the strongest
@@ -62,3 +65,25 @@ EDIT_MATCHES_LISTED = 10  # line numbers listed when old_string isn't unique
 # model, sent to the API and written to the trajectory.
 DENY_NAMES = [".env", ".env.*", "*.pem", "*.key", "id_rsa*", "id_ecdsa*", "id_ed25519*"]
 DENY_DIRS = [".agent"]
+
+# --- what differs by mode (docs/decisions/0008-eval.md, M2-M4, R2) -----------
+
+
+@dataclass(frozen=True)
+class Settings:
+    """Fixed for a whole run. The defaults are a normal run's; the eval passes its own.
+    The rest of the lockdown (no network, no mounts, ...) is the same in every mode."""
+
+    workdir: str = "/workspace"  # the repo's folder in the container
+    setup: str = ""  # bash run before each command, such as activating an environment
+    memory: str = "2g"  # the container's limit
+    timeout: int = DEFAULT_TIMEOUT  # seconds per command, if the model doesn't say
+    context_limit: int = CONTEXT_THRESHOLD
+
+
+NORMAL = Settings()
+
+# --- the eval's cost (docs/decisions/0008-eval.md, R2, R3) -------------------
+# Haiku costs five times more above 100,000 input tokens, so its tasks stop before that.
+EVAL_CONTEXT_LIMITS = {"claude-haiku-5-5": 90_000}  # other models: CONTEXT_THRESHOLD
+EVAL_MAX_COST = 5.0  # dollars for a whole run; --max-cost changes it

@@ -11,7 +11,7 @@ cheapest), Model("claude-opus-5-5") the strongest.
 
 import anthropic
 
-from coding_agent.config import EFFORT, MAX_RETRIES, MAX_TOKENS, MODEL, TOOL_SET
+from coding_agent.config import EFFORT, MAX_RETRIES, MAX_TOKENS, MODEL, NORMAL, TOOL_SET
 from coding_agent.prompts import SYSTEM_PROMPTS
 from coding_agent.tools import definitions
 
@@ -23,9 +23,10 @@ FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
 
 class Model:
-    def __init__(self, name=MODEL, client=None, tool_set=TOOL_SET):
+    def __init__(self, name=MODEL, client=None, tool_set=TOOL_SET, settings=NORMAL):
         self.name = name
         self.tool_set = tool_set  # "bash" or "all" (tools.TOOL_SETS)
+        self.settings = settings
         # The client reads ANTHROPIC_API_KEY from the environment; it goes nowhere else.
         self.client = client or anthropic.Anthropic(max_retries=MAX_RETRIES)
         self.fallback = (
@@ -43,7 +44,7 @@ class Model:
             model=self.name,
             max_tokens=MAX_TOKENS,
             system=SYSTEM_PROMPTS[self.tool_set],
-            tools=definitions(self.tool_set),
+            tools=definitions(self.tool_set, self.settings.timeout),
             messages=messages,
             output_config={"effort": EFFORT},  # set explicitly; defaults differ by model
             cache_control={"type": "ephemeral"},  # caches the growing history

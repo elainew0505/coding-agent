@@ -1,0 +1,5 @@
+# Tasks every run leaves out, one per line, always with a reason: <instance_id>  # <reason>
+sphinx-doc__sphinx-7985  # its tests check links on real websites, and the grader has no network
+sphinx-doc__sphinx-8269  # its tests check links on real websites, and the grader has no network
+sphinx-doc__sphinx-8475  # its tests check links on real websites, and the grader has no network
+sphinx-doc__sphinx-10435  # one of its tests downloads images, and the grader has no network

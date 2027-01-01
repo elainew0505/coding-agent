@@ -49,6 +49,8 @@ The container is the safety boundary: nothing inside it can reach your files, yo
 | S8 | Fail fast with a clear message, before starting a container, if Docker isn't running, the image is missing, the current folder isn't a git repo, or neither `ANTHROPIC_API_KEY` nor `ANTHROPIC_AUTH_TOKEN` is set |
 | S9 | Never copy: anything under `.agent/`, or a file whose name matches `.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa*`, `id_ecdsa*` or `id_ed25519*` (case-insensitive: macOS treats `Server.PEM` and `server.pem` as the same file), even if git tracks it. The list lives in `config.py`. Anything copied in can be read by the model and so sent to the API and written to the trajectory |
 
+The working folder, memory limit, default timeout and context limit are `config.Settings`; the values in this document are its defaults, which every normal run uses. The rest of the lockdown can't be changed.
+
 **S1, the image:**
 
 - `python:3.12-slim`, pinned by digest (`FROM python:3.12-slim@sha256:<digest>`) so the base can't change under you
@@ -231,6 +233,8 @@ The first user message holds the task and the facts of this mode, so `system` an
 - The user reviews a diff of every change at the end, so keep changes focused
 - Then the task, as the user typed it
 
+The eval has its own first message ([0008](decisions/0008-eval.md), A4).
+
 ## Trajectory
 
 - At the end of every run (in the same `finally` as S6), write one JSON file to `.agent/trajectories/<timestamp>.json` on the host: the task, tool set name, system prompt, tool definitions, full message history, total usage and stop reason. If the harness crashes mid-task, the history so far is still written, with stop reason `crashed`
@@ -248,17 +252,19 @@ The first user message holds the task and the facts of this mode, so `system` an
 - A tool call is marked as an error when Claude was told `is_error`, or when it was interrupted
 - Spans go only to `http://127.0.0.1:6006`. No environment variable or proxy setting can redirect them
 - If Phoenix isn't running, the run says so once and goes on without it. If it stops or hangs during a run, the end waits at most 5 seconds and says that what Phoenix shows may be incomplete
+- `coding-agent eval --trace` shows each task as its own run, named after the task. There, if Phoenix isn't running, nothing starts, because the run would cost money without being recorded
 - Without the extra's packages, `--trace` says how to install them and stops before Docker starts
 - Never the API key
 
 ## Project layout
 
 ```
-pyproject.toml    # uv project; deps: anthropic, pydantic; extra: trace; dev: pytest, ruff, pyright
+pyproject.toml    # uv project; deps: anthropic, pydantic; extras: trace, eval; dev: pytest, ruff, pyright
 uv.lock
 Dockerfile        # agent image
 src/coding_agent/
   __main__.py     # entry point for the `coding-agent` command
+  modes.py        # how a run starts (copy in, baseline) and ends (review)
   agent.py        # agent loop, review prompt, trajectory
   model.py        # Model.query: the one place that calls the Anthropic API
   tracing.py      # --trace: spans for Phoenix
@@ -268,6 +274,7 @@ src/coding_agent/
   file_tools.py   # read_file, write_file, edit_file: input models, input_schema constants, handlers
   tool_result.py  # what every tool returns
   prompts.py      # system prompts, first message, tool descriptions
+  eval/           # the eval (0008); dataset.py: which tasks it runs; images.py: their images; mode.py: how an eval run starts and ends; runner.py: runs the tasks; report.py: adds up the results; rehearsal.py: runs it all with a fake model; grade.py, locked_grader.py: the official grader, in locked-down containers
   config.py       # model, prices, limits, timeouts, image name, copy-in deny list
 tests/            # unit tests, one file per module; fakes.py holds the shared stand-ins
   e2e/            # tests that start a real container, by area: sandbox, tools, cli, program, live
