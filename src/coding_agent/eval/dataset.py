@@ -1,8 +1,9 @@
 """
-dataset.py - the tasks an eval runs (docs/decisions/0008-eval.md, E1, E3, E4).
+dataset.py - the tasks an eval runs (docs/decisions/0008-eval.md, E1, E3, E4, E6).
 
-Which tasks is decided by two files in evals/: tasks.txt lists the 50 ids, and
-exclusions.txt the ones every run leaves out, with the reason. What each task is comes
+Which tasks is decided by the files in evals/: tasks.txt lists the 38 test ids,
+dev-tasks.txt the 12 to improve the agent on, and exclusions.txt the test ids every run
+leaves out, with the reason. What each task is comes
 from the official SWE-bench Verified dataset. The agent and the grader both read the
 file that write_tasks() makes, so they can't disagree about a task.
 
@@ -17,6 +18,7 @@ from typing import cast
 DATASET = "SWE-bench/SWE-bench_Verified"
 REVISION = "78f471bf655a3137b2e8a75af1501690ec009ec3"  # pinned, so tasks can't change between runs
 EVALS = Path(__file__).parents[3] / "evals"  # in the repo: the eval runs from a checkout
+DEV_TASKS = EVALS / "dev-tasks.txt"  # the development set (E6); tasks.txt is the test set
 
 
 def read_ids(path=EVALS / "tasks.txt"):

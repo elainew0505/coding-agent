@@ -4,8 +4,10 @@ grade.py - run the official grader and read its report (docs/decisions/0008-eval
 The known-fix check grades the projects' own fixes. Each should be resolved; one that
 isn't can't be graded fairly here, so it belongs in evals/exclusions.txt with a reason.
 
-  uv run python -m coding_agent.eval.grade --known-fixes [id ...]   # free; all tasks by default
-  uv run python -m coding_agent.eval.grade                          # a demo on a made-up report
+  uv run python -m coding_agent.eval.grade --known-fixes [--dev] [id ...]   # free
+  uv run python -m coding_agent.eval.grade   # a demo on a made-up report
+
+--dev checks the development set instead of the 38 test tasks. With ids, only those.
 """
 
 import json
@@ -15,7 +17,14 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
-from coding_agent.eval.dataset import load_tasks, pick, read_exclusions, read_ids, write_tasks
+from coding_agent.eval.dataset import (
+    DEV_TASKS,
+    load_tasks,
+    pick,
+    read_exclusions,
+    read_ids,
+    write_tasks,
+)
 from coding_agent.eval.images import pull_missing
 
 KNOWN_FIXES = Path("runs/known-fixes")  # git-ignored
@@ -93,9 +102,12 @@ def main(args):
     if not args:
         return demo()
     if args[0] != "--known-fixes":
-        sys.exit("Usage: python -m coding_agent.eval.grade [--known-fixes [id ...]]")
+        sys.exit("Usage: python -m coding_agent.eval.grade [--known-fixes [--dev] [id ...]]")
+    dev, instances = "--dev" in args, [a for a in args[1:] if a != "--dev"]
     try:
-        tasks = load_tasks(pick(read_ids(), read_exclusions(), instances=args[1:] or None))
+        # A broken development task is replaced, not excluded, so that list has no exclusions.
+        ids, excluded = (read_ids(DEV_TASKS), {}) if dev else (read_ids(), read_exclusions())
+        tasks = load_tasks(pick(ids, excluded, instances=instances or None))
         pull_missing(tasks)
         results = grade_known_fixes(tasks, KNOWN_FIXES)
     except (ValueError, RuntimeError) as e:

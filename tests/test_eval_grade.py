@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from coding_agent.eval import grade, images
+from coding_agent.eval import dataset, grade, images
 from coding_agent.eval.grade import Result
 
 TASKS = [{"instance_id": "a-1", "image": "img/a"}, {"instance_id": "b-2", "image": "img/b"}]
@@ -101,6 +101,30 @@ def test_an_old_report_is_never_read_when_the_grader_crashes(tmp_path, monkeypat
     monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: crash)
     with pytest.raises(RuntimeError, match="exit code 1"):
         grade.grade_known_fixes(TASKS, tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [
+        ([], dataset.read_ids()),
+        (["--dev"], dataset.read_ids(dataset.DEV_TASKS)),
+        (["--dev", "django__django-11790"], ["django__django-11790"]),
+    ],
+)
+def test_the_known_fix_check_runs_on_either_list(monkeypatch, args, expected):
+    graded = []
+
+    def grader(tasks, folder):
+        graded.extend(tasks)
+        return {i: Result("resolved") for i in tasks}
+
+    monkeypatch.setattr(grade, "load_tasks", lambda ids: ids)
+    monkeypatch.setattr(grade, "pull_missing", lambda tasks: None)
+    monkeypatch.setattr(grade, "grade_known_fixes", grader)
+    with pytest.raises(SystemExit) as stopped:
+        grade.main(["--known-fixes", *args])
+    assert not stopped.value.code
+    assert graded == expected
 
 
 # --- the images --------------------------------------------------------------

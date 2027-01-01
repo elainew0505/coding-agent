@@ -21,12 +21,20 @@ from coding_agent.eval import dataset
 IDS = ["django-1", "django-2", "sphinx-1"]
 
 
-def test_the_real_files_list_50_tasks_from_two_projects():
+def test_the_test_set_is_38_tasks_from_two_projects():
     ids = dataset.read_ids()
-    assert len(ids) == len(set(ids)) == 50
-    assert sum(i.startswith("django__django-") for i in ids) == 25
-    assert sum(i.startswith("sphinx-doc__sphinx-") for i in ids) == 25
+    assert len(ids) == len(set(ids)) == 38
+    assert sum(i.startswith("django__django-") for i in ids) == 19
+    assert sum(i.startswith("sphinx-doc__sphinx-") for i in ids) == 19
     dataset.pick(ids, dataset.read_exclusions())  # every exclusion is a known task
+
+
+def test_the_development_set_shares_no_task_with_the_test_set():
+    ids = dataset.read_ids(dataset.DEV_TASKS)
+    assert len(ids) == len(set(ids)) == 12
+    assert sum(i.startswith("django__django-") for i in ids) == 6
+    assert sum(i.startswith("sphinx-doc__sphinx-") for i in ids) == 6
+    assert not set(ids) & set(dataset.read_ids())
 
 
 def test_exclusions_are_an_id_and_a_reason(tmp_path):
