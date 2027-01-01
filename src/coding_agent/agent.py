@@ -48,7 +48,8 @@ class Run:
     seconds: float = 0.0  # the loop's whole time; your review isn't counted
 
     @classmethod
-    def for_task(cls, task):
+    def for_task(cls, task, first_message=first_message):
+        """`first_message` turns the task into the mode's first message (modes.py)."""
         return cls(messages=[{"role": "user", "content": first_message(task)}])
 
 

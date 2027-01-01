@@ -1,5 +1,5 @@
 """
-mode.py - the eval's own start of a run (docs/decisions/0008-eval.md, M1-M4, M6, M7, E5).
+mode.py - the eval's own start of a run (docs/decisions/0008-eval.md, M1-M7, A4, E5).
 
 The project is already in the task's image, so nothing is copied in from your computer. The
 end of a run, which records the changes for the grader, comes with Task 7.
@@ -9,6 +9,7 @@ Try it on one development task (free; needs Docker and that task's image):
 """
 
 from coding_agent.config import Settings
+from coding_agent.prompts import eval_first_message
 from coding_agent.sandbox import Sandbox
 
 # The images' own Python is in a conda environment. Without a locale, old Pythons read and
@@ -41,6 +42,9 @@ class ImageSetup:
     def __init__(self, image):
         self.image = image
 
+    def first_message(self, issue):
+        return eval_first_message(issue, self.settings.workdir)
+
     def prepare(self, sandbox):
         sandbox.exec("bash", "-c", CLEAN_HISTORY, "bash", self.settings.workdir)
         sandbox.baseline(tracked_only=True)
@@ -57,6 +61,7 @@ def demo():
         for command in ("git log --oneline | head -3", "python --version"):
             print(f"\n$ {command}\n{sandbox.run(command)}")
         print("Changes so far:", sandbox.diff().stat or "none")
+        print(f"\n=== First message ===\n{setup.first_message(task['problem_statement'])}")
 
 
 if __name__ == "__main__":

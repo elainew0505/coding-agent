@@ -125,7 +125,9 @@ def main(argv=None, model=None, image=IMAGE):
         with Sandbox(setup.image, settings) as sandbox:
             setup.prepare(sandbox)
             print(f"Model: {model_name}")
-            run = Run.for_task(task)  # held here, so a crash still leaves its history
+            run = Run.for_task(
+                task, setup.first_message
+            )  # held here, so a crash still leaves its history
             with tracing.span("agent", "run", task) as end_span:
                 run_task(run, model, sandbox, tracing=tracing, settings=settings)
                 end_span(run.stop_reason)

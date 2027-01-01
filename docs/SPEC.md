@@ -233,6 +233,8 @@ The first user message holds the task and the facts of this mode, so `system` an
 - The user reviews a diff of every change at the end, so keep changes focused
 - Then the task, as the user typed it
 
+The eval has its own first message ([0008](decisions/0008-eval.md), A4).
+
 ## Trajectory
 
 - At the end of every run (in the same `finally` as S6), write one JSON file to `.agent/trajectories/<timestamp>.json` on the host: the task, tool set name, system prompt, tool definitions, full message history, total usage and stop reason. If the harness crashes mid-task, the history so far is still written, with stop reason `crashed`

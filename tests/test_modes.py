@@ -17,6 +17,7 @@ import pytest
 
 from coding_agent.config import IMAGE, NORMAL
 from coding_agent.modes import CopyInSetup, ReviewAndApply
+from coding_agent.prompts import first_message
 from coding_agent.sandbox import CopyReport, Diff
 
 from fakes import answering
@@ -55,6 +56,10 @@ def test_setup_says_which_secrets_were_not_copied(tmp_path):
     printed = []
     CopyInSetup(tmp_path).prepare(RecordingSandbox([".env", "a.pem"]), out=printed.append)
     assert printed[1] == "Not copied (secrets or .agent/): .env, a.pem"
+
+
+def test_setup_gives_a_normal_runs_first_message(tmp_path):
+    assert CopyInSetup(tmp_path).first_message("fix it") == first_message("fix it")
 
 
 def test_finish_asks_before_changing_the_repo(tmp_path, monkeypatch):

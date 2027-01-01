@@ -54,6 +54,22 @@ The task:
 {task}"""
 
 
+def eval_first_message(issue, workdir):
+    """The first user message of an eval run (docs/decisions/0008-eval.md, A4)."""
+    return f"""\
+The project is at {workdir}, your working folder, and its Python environment is active.
+
+- {workdir} is a git repo, at a commit that still has the issue below. You can \
+look at its history, but don't commit, stash or check out anything.
+- Reproduce the problem before you fix it.
+- Change the project's source files only, not its tests or configuration.
+- Delete any scratch files you made.
+
+Fix this issue:
+
+{issue}"""
+
+
 # What the model is told about run_command (SPEC.md § The run_command tool), one per tool set.
 _RUN_COMMAND_DESCRIPTION = """\
 Run one bash command in the working folder and get back its exit code and \
