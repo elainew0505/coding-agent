@@ -22,6 +22,7 @@ You give `coding-agent` one task. Claude works on a copy of your repo in a locke
 | Part | What it does | Why it's built this way |
 |---|---|---|
 | **Sandbox** (`sandbox.py`) | The locked container: no network, and none of your folders or keys. The only way out is the diff you approve | [0001](decisions/0001-sandbox-instead-of-approvals.md), [0002](decisions/0002-copy-in-diff-out.md) |
+| **Start and end of a run** (`modes.py`) | A normal run copies your repo in, and ends by asking you. The eval will have its own two ends around the same middle | [0003](decisions/0003-setup-and-finish-modes.md) |
 | **Agent loop** (`agent.py`, `model.py`) | Sends the conversation to Claude, runs the tools it asks for, and sends back the results | [SPEC.md](SPEC.md) § Agent loop |
 | **Tools** (`tools.py`, `file_tools.py`) | Run a command; read, write or edit a file | [0004](decisions/0004-read-file.md), [0005](decisions/0005-write-file.md), [0006](decisions/0006-edit-file.md), [0007](decisions/0007-run-command.md) |
 | **Text and settings** (`prompts.py`, `config.py`) | What Claude is told; limits and prices | |

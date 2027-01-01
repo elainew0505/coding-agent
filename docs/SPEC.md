@@ -261,6 +261,7 @@ uv.lock
 Dockerfile        # agent image
 src/coding_agent/
   __main__.py     # entry point for the `coding-agent` command
+  modes.py        # how a run starts (copy in, baseline) and ends (review)
   agent.py        # agent loop, review prompt, trajectory
   model.py        # Model.query: the one place that calls the Anthropic API
   tracing.py      # --trace: spans for Phoenix

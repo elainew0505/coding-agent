@@ -1,6 +1,6 @@
 # 0003: Split a run into Setup, a shared middle and Finish, so eval reuses the MVP's loop
 
-Status: proposed, 2026-11-02. Builds on [0002](0002-copy-in-diff-out.md): the MVP mode keeps its copy-in, diff-out design unchanged.
+Status: accepted; a normal run's Setup and Finish are in `modes.py`, 2026-12-31. Proposed 2026-11-02. Builds on [0002](0002-copy-in-diff-out.md): the MVP mode keeps its copy-in, diff-out design unchanged.
 
 ## Context
 
