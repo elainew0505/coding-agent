@@ -20,7 +20,7 @@ import httpx2
 import pytest
 
 from coding_agent import __main__
-from coding_agent.eval import dataset, report, runner
+from coding_agent.eval import dataset, rehearsal, report, runner
 from coding_agent.eval.grade import Result
 from coding_agent.sandbox import SandboxError
 
@@ -36,7 +36,15 @@ def runs(tmp_path, monkeypatch):
     """The folder of all runs, with every real boundary replaced."""
 
     def load_tasks(ids):
-        return [{"instance_id": i, "image": f"img/{i}", "problem_statement": "bug"} for i in ids]
+        return [
+            {
+                "instance_id": i,
+                "image": f"img/{i}",
+                "problem_statement": f"bug {i}",
+                "patch": f"fix {i}\n",
+            }
+            for i in ids
+        ]
 
     def grade(tasks, *_):
         return {t["instance_id"]: Result("resolved") for t in tasks}
@@ -235,6 +243,44 @@ def test_the_command_passes_its_options_on(runs):
     args = ["eval", "--dev", "--limit", "1", "--run-id", "r"]
     assert __main__.main(args, model=FakeModel(DONE)) == 0
     assert (runs / "r" / "predictions-1.jsonl").exists()
+
+
+# --- the rehearsal: a fake model on every task --------------------------------
+
+
+def test_the_rehearsal_writes_each_tasks_own_known_fix(runs):
+    assert rehearsal.main(["known-fixes", "--limit", "2", "--run-id", "fake-r"]) == 0
+    for i, other in (IDS[:2], IDS[1::-1]):
+        log = json.loads((runs / "fake-r" / "trajectories" / "1" / f"{i}.json").read_text())
+        [call] = [b for m in log["messages"][1:] for b in m["content"] if b["type"] == "tool_use"]
+        assert f"fix {i}\n" in call["input"]["command"]
+        assert f"fix {other}\n" not in call["input"]["command"]
+    saved = json.loads((runs / "fake-r" / "results.json").read_text())
+    assert saved["model"] == "fake-known-fixes"  # never mistaken for a real run
+
+
+def test_the_rehearsal_fails_if_any_task_ends_differently(runs, monkeypatch, capsys):
+    args = ["nothing", "--limit", "2", "--run-id"]
+    assert rehearsal.main([*args, "fake-1"]) == 1  # the stand-in grader says "resolved"
+    assert IDS[0] in capsys.readouterr().out
+    empty = {i: Result("empty patch") for i in IDS}
+    monkeypatch.setattr(report, "grade", lambda *_: empty)
+    assert rehearsal.main([*args, "fake-2"]) == 0
+
+
+def test_the_fake_model_cant_be_used_in_a_normal_run(runs, capsys):
+    """Not even after a rehearsal in the same program."""
+    rehearsal.main(["nothing", "--limit", "1", "--run-id", "fake-r"])
+    for name in ("fake-known-fixes", "fake-nothing"):
+        assert runner.main(["--model", name, "--limit", "1", "--run-id", "r"], FakeModel()) == 1
+    assert "price" in capsys.readouterr().err
+    assert not (runs / "r").exists()
+
+
+@pytest.mark.parametrize("args", [[], ["haiku"], ["nothing", "--model", "claude-opus-5-6"]])
+def test_a_bad_rehearsal_command_line_shows_the_usage(runs, capsys, args):
+    assert rehearsal.main(args) == 2
+    assert "Usage" in capsys.readouterr().err
 
 
 if __name__ == "__main__":
