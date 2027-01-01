@@ -15,10 +15,11 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from coding_agent.eval import dataset, grade, images
+from coding_agent.eval import dataset, grade, images, locked_grader
 from coding_agent.eval.grade import Result
 
 TASKS = [{"instance_id": "a-1", "image": "img/a"}, {"instance_id": "b-2", "image": "img/b"}]
@@ -72,6 +73,16 @@ def test_an_ambiguous_failure_keeps_its_status_and_says_why(listed_in, status):
     assert grade.read_results(found, ["a-1"]) == {"a-1": expected}
 
 
+@pytest.mark.parametrize("status", ["unresolved", "error"])
+def test_no_network_is_not_an_infra_failure_because_we_turned_it_off(status):
+    found = report(
+        **{f"{status}_ids": ["a-1"]},
+        infra_failure_ids=["a-1"],
+        failure_reasons={"a-1": "network_unreachable"},
+    )
+    assert grade.read_results(found, ["a-1"]) == {"a-1": Result(status, "network_unreachable")}
+
+
 # --- running the grader ------------------------------------------------------
 
 
@@ -89,7 +100,7 @@ def test_known_fixes_are_graded_in_the_run_folder(tmp_path, monkeypatch):
     results = grade.grade_known_fixes(TASKS, tmp_path / "run")
     assert results == {"a-1": Result("resolved"), "b-2": Result("unresolved")}
     [args] = calls
-    assert args[:3] == [sys.executable, "-m", "swebench.harness.run_evaluation"]
+    assert args[:3] == [sys.executable, "-m", "coding_agent.eval.locked_grader"]
     assert args[args.index("--predictions_path") + 1] == "gold"
     ids = args.index("--instance_ids")
     assert args[ids + 1 : ids + 3] == ["a-1", "b-2"]
@@ -106,7 +117,7 @@ def test_an_old_report_is_never_read_when_the_grader_crashes(tmp_path, monkeypat
 @pytest.mark.parametrize(
     ("args", "expected"),
     [
-        ([], dataset.read_ids()),
+        ([], dataset.pick(dataset.read_ids(), dataset.read_exclusions())),
         (["--dev"], dataset.read_ids(dataset.DEV_TASKS)),
         (["--dev", "django__django-11790"], ["django__django-11790"]),
     ],
@@ -125,6 +136,21 @@ def test_the_known_fix_check_runs_on_either_list(monkeypatch, args, expected):
         grade.main(["--known-fixes", *args])
     assert not stopped.value.code
     assert graded == expected
+
+
+def test_every_container_of_the_grader_is_locked_down():
+    # What swebench itself asks for can't win: here, an extra permission and the network.
+    created = []
+    fake = SimpleNamespace(
+        create=lambda self, image, command=None, **kwargs: created.append(kwargs)
+    )
+    locked_grader.lock_down(fake)
+    fake.create(None, "img/a", cap_add=["SYS_ADMIN"], network_mode="bridge", name="n")
+    [kwargs] = created
+    assert kwargs["network_mode"] == "none"
+    assert kwargs["cap_add"] == [] and kwargs["cap_drop"] == ["ALL"]
+    assert kwargs["security_opt"] == ["no-new-privileges"]
+    assert kwargs["name"] == "n"  # the rest is left alone
 
 
 # --- the images --------------------------------------------------------------

@@ -7,7 +7,7 @@ isn't can't be graded fairly here, so it belongs in evals/exclusions.txt with a 
   uv run python -m coding_agent.eval.grade --known-fixes [--dev] [id ...]   # free
   uv run python -m coding_agent.eval.grade   # a demo on a made-up report
 
---dev checks the development set instead of the 38 test tasks. With ids, only those.
+--dev checks the development set instead of the test tasks. With ids, only those.
 """
 
 import json
@@ -53,7 +53,8 @@ def _result(report, instance_id):
         return Result("resolved")
     if instance_id in report["empty_patch_ids"]:
         return Result("empty patch")
-    if instance_id in report["infra_failure_ids"]:
+    # locked_grader.py turns the network off, so "network_unreachable" says nothing is broken.
+    if instance_id in report["infra_failure_ids"] and reason != "network_unreachable":
         return Result("error", reason)
     if instance_id in report["ambiguous_failure_ids"]:
         reason = f"ambiguous: {reason}"
@@ -72,7 +73,7 @@ def grade_known_fixes(tasks, folder):
     ids = [task["instance_id"] for task in tasks]
     report = folder / "gold.known-fixes.json"
     report.unlink(missing_ok=True)  # so a crash can't be mistaken for the last run's result
-    args = [sys.executable, "-m", "swebench.harness.run_evaluation"]
+    args = [sys.executable, "-m", "coding_agent.eval.locked_grader"]
     args += ["--dataset_name", "tasks.jsonl", "--predictions_path", "gold"]
     args += ["--run_id", "known-fixes", "--max_workers", str(WORKERS), "--instance_ids", *ids]
     done = subprocess.run(args, cwd=folder, check=False)  # it writes its logs where it runs

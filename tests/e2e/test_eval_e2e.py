@@ -104,6 +104,24 @@ def test_a_real_task_runs_its_tests_and_leaves_an_empty_diff(image, task_image, 
         assert sandbox.diff().empty
 
 
+def test_a_container_the_grader_starts_has_no_network_and_no_permissions(image):
+    docker = pytest.importorskip("docker")  # comes with the eval extra
+    code = f"""
+import docker
+from docker.models.containers import ContainerCollection
+from coding_agent.eval.locked_grader import lock_down
+lock_down(ContainerCollection)
+c = docker.from_env().containers.create("{image}", command="cat /proc/self/status /proc/net/dev",
+                                        cap_add=["SYS_ADMIN"])
+c.start(); c.wait(); print(c.logs().decode()); c.remove(force=True)
+"""
+    assert docker
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert "CapEff:\t0000000000000000" in r.stdout
+    assert "NoNewPrivs:\t1" in r.stdout
+    assert "lo:" in r.stdout and "eth0" not in r.stdout
+
+
 if __name__ == "__main__":
     args = sys.argv[1:]
     if args == ["--list"]:
