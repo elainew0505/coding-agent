@@ -284,7 +284,7 @@ def test_demo_reports_a_failing_test_run_as_a_failure(image, repo, monkeypatch, 
 
 def test_a_file_written_by_relative_path_is_read_back_by_run(sb):
     # Checks the working folder: a relative path must land in /workspace, not in
-    # `_exec`'s "/", and the missing folders must be created.
+    # `exec`'s "/", and the missing folders must be created.
     sb.write_bytes("new/deep/f.txt", b"hello\n")
     assert sb.run("cat new/deep/f.txt").output == "hello\n"
     assert sb.read_bytes("new/deep/f.txt", 100) == (b"hello\n", False)

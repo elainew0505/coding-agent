@@ -268,7 +268,7 @@ class Sandbox:
             raise SandboxError(f"Could not start the container:\n{r.stderr.strip()}")
         self.started = True
         atexit.register(self.close)  # backstop if the program exits without close()
-        self._exec("mkdir", "-p", self.settings.workdir)
+        self.exec("mkdir", "-p", self.settings.workdir)
         return self
 
     def close(self):
@@ -342,13 +342,22 @@ class Sandbox:
 
     # --- step 3: baseline and diff ----------------------------------------
 
-    def baseline(self):
-        """Snapshot the working folder in /harness.git. Call once, right after copy_in."""
+    def baseline(self, tracked_only=False):
+        """Snapshot the working folder in /harness.git. Call once, when the code is in place.
+
+        `tracked_only` is for a folder that is a git repo itself: only the files it
+        tracks are taken, so build output never shows up in the diff.
+        """
         self._git("init", "-q")
-        # --force: everything here was chosen by copy_in, including files the
-        # repo tracks despite .gitignore. Once in the baseline git diffs them
-        # like any tracked file; new ignored files still stay out of the diff.
-        self._git("add", "-A", "--force")
+        # --force: take files the repo tracks despite .gitignore. Once in the baseline git
+        # diffs them like any tracked file; new ignored files still stay out of the diff.
+        if tracked_only:
+            add = [*self._git_argv(), "--literal-pathspecs", "add", "--force"]
+            add += ["--pathspec-from-file=-", "--pathspec-file-nul"]
+            script = 'set -o pipefail; git -C "$1" ls-files -z | "${@:2}"'
+            self.exec("bash", "-c", script, "bash", self.settings.workdir, *add)
+        else:  # everything here was chosen by copy_in
+            self._git("add", "-A", "--force")
         self._git("commit", "-q", "--allow-empty", "-m", "baseline")
         self.baseline_sha = self._git("rev-parse", "HEAD").stdout.decode().strip()
         return self.baseline_sha
@@ -359,7 +368,7 @@ class Sandbox:
             raise SandboxError("No baseline yet; call baseline() after copy_in().")
         # If the model deleted the working folder itself, recreate the empty folder so
         # git can still compare: the diff then shows every file deleted.
-        self._exec("mkdir", "-p", self.settings.workdir)
+        self.exec("mkdir", "-p", self.settings.workdir)
         self._git("add", "-A")
         patch = self._git("diff", "--cached", "--binary", self.baseline_sha).stdout
         stat = self._git("diff", "--cached", "--stat", self.baseline_sha).stdout
@@ -501,8 +510,9 @@ class Sandbox:
 
     # --- internals ---------------------------------------------------------
 
-    def _exec(self, *argv):
-        """Run a harness command (argument list, no shell) in the container."""
+    def exec(self, *argv):
+        """Run a harness command (argument list, no shell) in the container: never one the
+        model wrote, because it has no timeout."""
         # -w /: the container's default folder is the working folder, which the model
         # may have deleted; docker exec would then fail before running anything.
         r = subprocess.run(
@@ -514,7 +524,10 @@ class Sandbox:
 
     def _git(self, *args):
         """Harness git: separate git dir, so the working folder has no .git (S5)."""
-        return self._exec(
+        return self.exec(*self._git_argv(), *args)
+
+    def _git_argv(self):
+        return [
             "git",
             f"--git-dir={HARNESS_GIT}",
             f"--work-tree={self.settings.workdir}",
@@ -522,8 +535,7 @@ class Sandbox:
             "user.name=agent",
             "-c",
             "user.email=agent@local",
-            *args,
-        )
+        ]
 
     def _check_docker(self):
         try:
