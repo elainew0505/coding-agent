@@ -89,6 +89,50 @@ coding-agent --trace "Some tests fail. Find the bug and fix it."
 - **Privacy:** runs hold your code. They go only to your computer and stay there until you delete them, but there is no login, so any program on your computer can read them. To delete everything: `docker rm -f phoenix && docker volume rm phoenix-data`.
 - **Cost:** looking is free. **Replaying a Claude call in Phoenix is a new, paid call**, and needs an API key entered there: use a separate key with a low spending limit. It resends that one call; it doesn't run the tools or continue the run.
 
+## Measure it on real bugs (optional)
+
+`coding-agent eval` measures how good the agent is. It gives the agent real GitHub issues from Django and Sphinx, taken from [SWE-bench Verified](https://www.swebench.com), and grades each fix with the official grader, which runs the project's own tests.
+
+| Set | Tasks | For |
+|---|---|---|
+| Development (`--dev`) | 12 | Trying ideas and finding out why the agent fails |
+| Test (the default) | 34 | Measuring. Don't tune the agent on these, or the score stops meaning anything |
+
+**Set up once.** This downloads the tasks' Docker images (about 25 GB for both sets) and checks that every task's known fix passes here. It doesn't call Claude:
+
+```bash
+cd ~/code/coding-agent
+uv tool install --editable '.[eval]'    # with tracing too: '.[trace,eval]'
+uv run --extra eval python -m coding_agent.eval.grade --known-fixes --dev
+uv run --extra eval python -m coding_agent.eval.grade --known-fixes
+```
+
+**Run it.** This calls Claude, so it costs money:
+
+```bash
+coding-agent eval --dev --limit 1       # one development task, to try it
+coding-agent eval --dev                 # all 12
+coding-agent eval --max-cost 2          # the test set, with a $2 limit
+```
+
+- **Options:** `--model` and `--bash-only` work as in a normal run. `--instances ID,...` picks tasks by name.
+- **Cost:** no new task starts once the run has cost about `--max-cost` dollars ($5 unless you say otherwise). The last task can go a little over.
+- **Stop and carry on:** Ctrl+C stops the run and shows the command to carry on, `coding-agent eval --run-id <run id>`. Finished tasks aren't run or paid for again.
+- **One at a time:** starting any other `coding-agent` run, or the Docker tests, removes the eval's container.
+
+**Read the result** in `runs/<run id>/report.md`, written when every task is done. Each task ends as one of these:
+
+| Result | Meaning |
+|---|---|
+| Resolved | The bug is fixed and nothing else broke |
+| Unresolved | The fix is wrong, or broke something |
+| Empty patch | The agent changed nothing |
+| Error | The task couldn't be run or graded. Not the agent's failure, but it still counts in the total |
+
+The same folder has every fix and the full log of each task. To check the whole eval for free, with a fake model that writes the known fixes: `uv run --extra eval python -m coding_agent.eval.rehearsal known-fixes`.
+
+Compare scores only with other runs of this eval: it's a small part of SWE-bench, and a difference of 2 or 3 tasks can be luck. [0008](docs/decisions/0008-eval.md) explains the design.
+
 ## Security model, in plain terms
 
 The container is the safety boundary; there are no per-command approval prompts ([0001](docs/decisions/0001-sandbox-instead-of-approvals.md), [0002](docs/decisions/0002-copy-in-diff-out.md)).
