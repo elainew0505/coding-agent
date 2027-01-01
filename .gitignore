@@ -221,3 +221,6 @@ __marimo__/
 
 # Toy files
 learn/
+
+# What an eval run writes (docs/decisions/0008-eval.md)
+/runs/

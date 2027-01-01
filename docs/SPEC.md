@@ -268,7 +268,7 @@ src/coding_agent/
   file_tools.py   # read_file, write_file, edit_file: input models, input_schema constants, handlers
   tool_result.py  # what every tool returns
   prompts.py      # system prompts, first message, tool descriptions
-  eval/           # the eval (0008); dataset.py: which tasks it runs
+  eval/           # the eval (0008); dataset.py: which tasks it runs; images.py: their images; grade.py: the official grader
   config.py       # model, prices, limits, timeouts, image name, copy-in deny list
 tests/            # unit tests, one file per module; fakes.py holds the shared stand-ins
   e2e/            # tests that start a real container, by area: sandbox, tools, cli, program, live

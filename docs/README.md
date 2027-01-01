@@ -26,7 +26,7 @@ You give `coding-agent` one task. Claude works on a copy of your repo in a locke
 | **Tools** (`tools.py`, `file_tools.py`) | Run a command; read, write or edit a file | [0004](decisions/0004-read-file.md), [0005](decisions/0005-write-file.md), [0006](decisions/0006-edit-file.md), [0007](decisions/0007-run-command.md) |
 | **Text and settings** (`prompts.py`, `config.py`) | What Claude is told; limits and prices | |
 | **Observability** (`cost.py`, `tracing.py`) | Time, tokens and cost of each step; `--trace` shows a run in Phoenix | [0009](decisions/0009-observability.md) |
-| **The eval** (`eval/`), being built | Tests the agent on 50 real GitHub issues. So far, only the task list | [0008](decisions/0008-eval.md) |
+| **The eval** (`eval/`), being built | Tests the agent on 50 real GitHub issues. So far: the task list, and the official grader, checked on the 50 known fixes | [0008](decisions/0008-eval.md) |
 
 Planned next: skills and subagents. See the [backlog](backlog.md).
 
